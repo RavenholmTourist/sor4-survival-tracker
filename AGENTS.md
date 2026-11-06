@@ -7,7 +7,7 @@
 ## 1. Project Identity
 
 - **App:** A browser tracker for **Streets of Rage 4** Survival mode runs — co-op head-to-head and solo "deep" runs across the full character roster.
-- **Stack:** React 18 + TypeScript + Vite. No backend, no accounts. GitHub Pages hosting.
+- **Stack:** React 18 + TypeScript + Vite. No app backend; optional Google OAuth/Drive sync. GitHub Pages hosting.
 - **Repo:** `RavenholmTourist/sor4-survival-tracker` (this repo — fresh start).
 - **Reference implementation:** `RavenholmTourist/git_game` (public), live at <https://ravenholmtourist.github.io/git_game/>. That repo holds the working two-player version (Thomas vs Craig) plus all imported run data. **Clone/copy from it — do not rebuild from scratch.**
 - **Handoff doc:** `SOR4_TRACKER_HANDOFF.md` at repo root is the authoritative spec. Read it first.
@@ -21,7 +21,7 @@ Recreate the tracker in this repo, generalised from the hardcoded two-player ver
 - **Up to 4 named players** (`Player {id, name, color}` in IDB), each with solo tracking plus shared co-op tracking per ordered player-pairing.
 - First-run **onboarding** (`Onboarding.tsx`) creates 1–4 profiles; `SettingsView` manages them afterwards (edit/delete blocked while runs reference a player).
 - **Co-op pairing selector** in `CoopView` (ordered A↓ vs B→; picking the already-selected player swaps slots). Solo **player selector** in `SoloView`. Selections persist in localStorage.
-- **Community-shareable:** local-first storage, no setup — see §6. **PWA**: `public/manifest.webmanifest` + hand-rolled cache-first `public/sw.js`, icons generated from `logo.png`.
+- **Community-shareable:** local IndexedDB plus opt-in Google Drive backup — see §6. **PWA**: `public/manifest.webmanifest` + hand-rolled cache-first `public/sw.js`, icons generated from `logo.png`.
 
 ### What reuses vs. what changes
 
@@ -100,18 +100,20 @@ Recreate the tracker in this repo, generalised from the hardcoded two-player ver
 
 ---
 
-## 6. Storage — Decided
+## 6. Storage — Local Cache + Google Drive Prototype
 
-**Local-first: IndexedDB + JSON export/import. No backend.** Rationale: players are profiles, not users — runs are logged on one device during couch sessions, so cloud sync solves a problem that mostly doesn't exist. One hosted Pages instance serves the whole community; each visitor's data stays siloed in their own browser.
+IndexedDB remains the local/offline cache. V2 adds opt-in Google Drive sync through the user's own Google account; no app server stores user data. Drive's `appDataFolder` is the remote copy, with one backup file per Google account. Cloud backup contains player profiles and run data only; custom portrait overrides remain device-local.
 
-- Use **IndexedDB** (with `navigator.storage.persist()`) for run/profile data; `localStorage` only for lightweight settings. Plain localStorage risks browser eviction.
-- JSON export/import doubles as the backup feature the old app never had — include it in the UI.
-- Keep the store behind a clean async interface (the old `useRunStore` shape) so Supabase-style sync could bolt on later without a rewrite. Do NOT build sync now.
-- The GitHub PAT/Contents-API layer (`github.ts`, Settings token UI) is dropped entirely from the port.
+- `src/lib/db.ts` notifies observers after writes. `useDriveSync.ts` debounces changes to players/co-op/solo and uploads one `TrackerBackup` snapshot. Applying a remote snapshot suppresses write notifications to avoid upload loops.
+- `src/lib/googleDrive.ts` preloads Google Identity Services when Settings opens; it requests OAuth/Drive access only after **Connect Google Drive** is clicked. Scope is `https://www.googleapis.com/auth/drive.appdata`; access tokens are memory-only. User must reconnect after a reload/session.
+- First connect: no remote backup -> upload local; empty local -> restore remote; matching copies -> connect; different non-empty copies -> show a keep-cloud/replace-cloud conflict choice. Later sync compares fingerprints and Drive file version; if both copies changed, it asks rather than silently overwriting.
+- Offline/disconnected runs still save to IndexedDB. Auto-upload occurs after writes while connected; queued local edits are detected on reconnect. Drive network/API errors never roll back local saves.
+- Local OAuth client ID is configured with `.env.local` as `VITE_GOOGLE_CLIENT_ID`; production build reads the GitHub Actions repository variable of the same name. Client ID is public; never persist access tokens or request broad Drive scope.
+- OAuth testing mode has Google's test-user and authorization-expiry limits. Public rollout may require app verification and a verified home-page domain; validate the GitHub Pages origin before production use.
+- **Settings → Backup & restore** remains the portable JSON path. `src/lib/backup.ts` (`buildBackup`/`parseBackup`/`downloadJson`) is the shared serializer. Restore/import can replace the local copy; the resulting IDB writes auto-sync if Drive is connected.
 
 Existing data to migrate: `data/coop-runs.json` (43 runs) + `data/solo-runs.json` (3 runs) at repo root (kept out of `public/` deliberately — not shipped). Import via Settings → Import JSON; three legacy shapes are detected — bare `thomas`/`craig` coop arrays, bare solo arrays, and the old app's `{coop, solo}` export bundle — all get a player-mapping dialog then merge by id. Export format is `TrackerBackup` (`{app, version: 2, players, coop, solo}`) — full replace on restore.
 
-**Drive sync (planned v2, owner approved):** opt-in Google Drive backup via GIS token client + `drive.appdata`/`drive.file` scope; no backend. Pre-work done: serialization lives in `src/lib/backup.ts` (`buildBackup`/`parseBackup`/`downloadJson`) — a Drive impl should reuse these, not re-serialize. Needs a Google Cloud project + OAuth client ID (owner's account); unverified-app consent warning is acceptable.
 
 ---
 

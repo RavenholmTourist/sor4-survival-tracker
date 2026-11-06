@@ -14,14 +14,58 @@ export function buildBackup(players: Player[], coop: CoopRun[], solo: SoloRun[])
 
 /** Validate a parsed JSON value as a TrackerBackup; null if it's not ours. */
 export function parseBackup(value: unknown): TrackerBackup | null {
-  const v = value as TrackerBackup | null
+  if (!value || typeof value !== 'object') return null
+  const v = value as Partial<TrackerBackup>
+  const isSide = (side: unknown) => {
+    if (!side || typeof side !== 'object') return false
+    const s = side as { playerId?: unknown; char?: unknown; score?: unknown }
+    return typeof s.playerId === 'string' && typeof s.char === 'string' && typeof s.score === 'number'
+  }
+  const isCoop = (run: unknown) => {
+    if (!run || typeof run !== 'object') return false
+    const r = run as { id?: unknown; loggedAt?: unknown; players?: unknown; level?: unknown; time?: unknown }
+    return (
+      typeof r.id === 'string' &&
+      typeof r.loggedAt === 'string' &&
+      Array.isArray(r.players) &&
+      r.players.length === 2 &&
+      isSide(r.players[0]) &&
+      isSide(r.players[1]) &&
+      typeof r.level === 'number' &&
+      typeof r.time === 'string'
+    )
+  }
+  const isSolo = (run: unknown) => {
+    if (!run || typeof run !== 'object') return false
+    const r = run as Record<string, unknown>
+    return (
+      typeof r.id === 'string' &&
+      typeof r.loggedAt === 'string' &&
+      typeof r.playerId === 'string' &&
+      typeof r.character === 'string' &&
+      (r.blitz === 'default' || r.blitz === 'alternate') &&
+      (r.star === 'default' || r.star === 'alternate') &&
+      typeof r.level === 'number' &&
+      typeof r.time === 'string' &&
+      typeof r.score === 'number'
+    )
+  }
   if (
     v?.app === 'sor4-survival-tracker' &&
+    v.version === 2 &&
+    typeof v.exportedAt === 'string' &&
     Array.isArray(v.players) &&
     Array.isArray(v.coop) &&
-    Array.isArray(v.solo)
+    Array.isArray(v.solo) &&
+    v.players.every((p) => {
+      if (!p || typeof p !== 'object') return false
+      const player = p as { id?: unknown; name?: unknown; color?: unknown }
+      return typeof player.id === 'string' && typeof player.name === 'string' && typeof player.color === 'string'
+    }) &&
+    v.coop.every(isCoop) &&
+    v.solo.every(isSolo)
   )
-    return v
+    return v as TrackerBackup
   return null
 }
 

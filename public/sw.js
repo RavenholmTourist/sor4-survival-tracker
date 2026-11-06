@@ -1,4 +1,4 @@
-const CACHE = 'sor4-survival-tracker-v7'
+const CACHE = 'sor4-survival-tracker-v8'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(clients.claim()))

@@ -21,6 +21,7 @@ export const UNKNOWN_PLAYER: Player = { id: '?', name: '?', color: '#666677' }
 export interface PlayersStore {
   players: Player[] | null // null while loading
   error: string | null
+  reload: () => Promise<void>
   save: (p: Player) => Promise<void>
   saveAll: (list: Player[]) => Promise<void>
   remove: (id: string) => Promise<void>
@@ -31,11 +32,18 @@ export function usePlayers(): PlayersStore {
   const [players, setPlayers] = useState<Player[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    dbGet<Player[]>(DB_KEYS.players)
-      .then((p) => setPlayers(p ?? []))
-      .catch((e) => setError((e as Error).message))
+  const reload = useCallback(async () => {
+    try {
+      setError(null)
+      setPlayers((await dbGet<Player[]>(DB_KEYS.players)) ?? [])
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }, [])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
 
   const persist = useCallback(async (next: Player[]) => {
     await dbSet(DB_KEYS.players, next)
@@ -63,5 +71,5 @@ export function usePlayers(): PlayersStore {
 
   const get = useCallback((id: string) => players?.find((p) => p.id === id) ?? UNKNOWN_PLAYER, [players])
 
-  return { players, error, save, saveAll, remove, get }
+  return { players, error, reload, save, saveAll, remove, get }
 }

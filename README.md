@@ -8,11 +8,21 @@ A browser app for tracking Streets of Rage 4 Survival mode completion challenges
 
 ## Data storage
 
-Everything is stored locally in the browser (IndexedDB) — no accounts, no backend, works offline once loaded.
+Run and player data is stored in IndexedDB for offline use. **Settings → Google Drive backup** optionally syncs a snapshot of profiles and runs to the signed-in Google account's private app data folder. Connect the same account on each device. Local saves continue if Drive is disconnected or offline; queued changes sync when reconnected.
 
-- **Settings → Backup & restore** exports/imports all players and runs as one JSON file. Export regularly; clearing browser data erases everything.
+- If the Drive file does not exist, the current device's data initializes it. If both device and Drive have different existing data, the app asks which copy to keep rather than silently overwriting either.
+- Uploaded custom portrait overrides remain local to the device; only player profiles and runs sync.
+- **Settings → Backup & restore** still exports/imports all players and runs as a portable JSON file.
 - Legacy JSON files from the old two-player tracker (`data/coop-runs.json`, `data/solo-runs.json` in this repo) can be imported with a player-mapping step.
 - **Settings → Character portraits** lets you replace any portrait with your own image, stored on-device.
+
+## Google Drive setup
+
+Create a Google Cloud project, enable the Google Drive API, configure an OAuth web client with the local origins used for development (`http://localhost:5173` and `http://localhost:4173`), and add your Google account as a test user. The app requests only the `drive.appdata` scope after the user presses **Connect Google Drive**.
+
+- For local development, put the public OAuth client ID in `.env.local` as `VITE_GOOGLE_CLIENT_ID=...`.
+- For GitHub Actions builds, add a repository Actions variable named `VITE_GOOGLE_CLIENT_ID`.
+- Google test-mode consent expires after 7 days. Public rollout may need OAuth verification and a verified app domain.
 
 ## Development
 

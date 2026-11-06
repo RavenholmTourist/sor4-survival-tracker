@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CHARACTERS } from '../characters'
 import { buildBackup, downloadJson, parseBackup } from '../lib/backup'
+import { prepareGoogleDriveSignIn } from '../lib/googleDrive'
 import { usePortraits } from '../lib/portraits'
+import type { DriveSyncController } from '../lib/useDriveSync'
 import { MAX_PLAYERS, PLAYER_COLORS, type PlayersStore } from '../lib/usePlayers'
 import type { RunStore } from '../lib/useRunStore'
 import type { CoopRun, LegacyCoopRun, LegacySoloRun, Player, SoloRun, TrackerBackup } from '../types'
@@ -14,6 +16,7 @@ interface Props {
   playersStore: PlayersStore
   coop: RunStore<CoopRun>
   solo: RunStore<SoloRun>
+  driveSync: DriveSyncController
 }
 
 type PendingImport =
@@ -40,18 +43,40 @@ function PlayerSelect({ players, value, onChange }: { players: Player[]; value: 
   )
 }
 
-export function SettingsView({ playersStore, coop, solo }: Props) {
+export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
   const { players, save, saveAll, remove } = playersStore
   const { overrides, setOverride, removeOverride } = usePortraits()
   const [editing, setEditing] = useState<PlayerDraft & { id?: string } | null>(null)
   const [overrideChar, setOverrideChar] = useState('')
   const [status, setStatus] = useState<string | null>(null)
+  const [googleReady, setGoogleReady] = useState(false)
+  const [googleLoadError, setGoogleLoadError] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingImport | null>(null)
   const [mapA, setMapA] = useState('')
   const [mapB, setMapB] = useState('')
   const [mapSolo, setMapSolo] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const portraitInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!driveSync.configured) {
+      setGoogleReady(false)
+      return
+    }
+    let active = true
+    setGoogleReady(false)
+    setGoogleLoadError(null)
+    void prepareGoogleDriveSignIn()
+      .then(() => {
+        if (active) setGoogleReady(true)
+      })
+      .catch((e) => {
+        if (active) setGoogleLoadError((e as Error).message)
+      })
+    return () => {
+      active = false
+    }
+  }, [driveSync.configured])
 
   const list = players ?? []
   const coopRuns = coop.runs
@@ -238,6 +263,86 @@ export function SettingsView({ playersStore, coop, solo }: Props) {
                 </button>
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <h3>Google Drive backup</h3>
+        <p className="muted">
+          Connect the same Google account on each device to sync player profiles and runs. The app keeps its local
+          offline copy too. Custom portrait uploads stay on this device and are not included in cloud backup.
+        </p>
+        <div className="cloud-sync-actions">
+          <span className={`sync-status ${driveSync.status}`}>
+            {driveSync.status === 'unconfigured'
+              ? 'Not configured'
+              : driveSync.status === 'disconnected'
+                ? googleReady
+                  ? 'Local only'
+                  : 'Preparing Google sign-in…'
+                : driveSync.status === 'connecting'
+                  ? 'Connecting…'
+                  : driveSync.status === 'syncing'
+                    ? 'Syncing…'
+                    : driveSync.status === 'connected'
+                      ? 'Connected'
+                      : driveSync.status === 'conflict'
+                        ? 'Choose which save to keep'
+                        : 'Sync needs attention'}
+          </span>
+          <span className="spacer" />
+          {driveSync.status === 'connected' ? (
+            <>
+              <button className="btn ghost small" onClick={() => void driveSync.syncNow()}>
+                Sync now
+              </button>
+              <button className="btn ghost small" onClick={driveSync.disconnect}>
+                Disconnect
+              </button>
+            </>
+          ) : (
+            <button
+              className="btn primary"
+              disabled={!driveSync.configured || !googleReady || driveSync.status === 'connecting' || driveSync.status === 'syncing'}
+              onClick={() => void driveSync.connect()}
+            >
+              {!googleReady && driveSync.configured
+                ? 'Preparing…'
+                : driveSync.status === 'error'
+                  ? 'Reconnect Google Drive'
+                  : 'Connect Google Drive'}
+            </button>
+          )}
+        </div>
+        {!driveSync.configured && (
+          <p className="form-warning">
+            This build needs a Google OAuth client ID before Drive can be connected.
+          </p>
+        )}
+        {googleLoadError && <p className="form-error">{googleLoadError}</p>}
+        {driveSync.lastSyncedAt && (
+          <p className="muted">
+            Last cloud save: {new Date(driveSync.lastSyncedAt).toLocaleString()}
+          </p>
+        )}
+        {driveSync.error && <p className="form-error">{driveSync.error}</p>}
+        {driveSync.conflict && (
+          <div className="cloud-conflict">
+            <strong>Local and Drive data both changed.</strong>
+            <p className="muted">
+              This device has {driveSync.conflict.local.coop.length} co-op and {driveSync.conflict.local.solo.length} solo
+              runs. Drive has {driveSync.conflict.remote.backup.coop.length} co-op and{' '}
+              {driveSync.conflict.remote.backup.solo.length} solo runs. Choosing one replaces the other copy.
+            </p>
+            <div className="form-actions">
+              <button className="btn ghost" onClick={() => void driveSync.useCloudVersion()}>
+                Use Google Drive
+              </button>
+              <button className="btn primary" onClick={() => void driveSync.useDeviceVersion()}>
+                Replace Drive with this device
+              </button>
+            </div>
           </div>
         )}
       </div>

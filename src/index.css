@@ -44,6 +44,7 @@ h3 { font-size: 1.4rem; }
 .hero-title h1 { font-size: 2.8rem; line-height: 1; color: var(--yellow); text-shadow: 3px 3px 0 var(--red); }
 .sync-pill { display: inline-block; margin-top: .4rem; font-size: .8rem; padding: .2rem .6rem; border-radius: 999px; background: rgba(0,0,0,.55); border: 1px solid var(--line); }
 .sync-pill.local { color: #7ee787; }
+.sync-pill.cloud { color: #9be9a8; }
 .tabs { display: flex; gap: .25rem; padding: 0 2rem; }
 .tabs a {
   font-family: 'Bebas Neue', Impact, sans-serif; font-size: 1.35rem; letter-spacing: .05em;
@@ -197,6 +198,13 @@ main { padding: 1.5rem 2rem 3rem; max-width: 1900px; margin: 0 auto; }
 
 .settings { max-width: 760px; }
 .credits { font-size: .8rem; }
+.cloud-sync-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.sync-status { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.sync-status.connected { color: #7ee787; }
+.sync-status.syncing, .sync-status.connecting { color: var(--yellow); }
+.sync-status.conflict, .sync-status.error { color: #ff8a80; }
+.cloud-conflict { margin-top: .8rem; padding: .8rem; border: 1px solid #765e22; border-radius: 10px; background: rgba(255,204,0,.06); }
+.cloud-conflict p { margin: .35rem 0 .6rem; }
 
 @media (max-width: 640px) {
   main { padding: 1rem; }
