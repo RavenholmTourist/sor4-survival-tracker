@@ -189,3 +189,45 @@ test('matrix headers are framed at 5, 10 and 15 runs, and mastered at 21', async
   await expect(device.page.locator('.matrix thead th').nth(1)).toHaveClass(/framed bronze/)
   await expect(device.page.locator('.matrix thead th').nth(1)).toHaveAttribute('title', 'Bob: 8/21 runs')
 })
+
+test('the highest and lowest cells follow the selected matrix tab', async ({ device }) => {
+  const cell = (b: string, level: number, score: number, time: string): CoopRun =>
+    ({ ...run('sor4-axel', b, [score, 0], 1, level), time })
+  const runs = [
+    cell('sor4-axel', 30, 5000, '00:20:00'),
+    cell('sor4-blaze', 30, 4000, '00:25:00'), // same level, but lasted longer
+    cell('sor4-cherry', 5, 9000, '00:12:00'),
+    cell('sor4-floyd', 5, 3000, '00:10:00'), // same level, but shorter
+    cell('sor4-adam', 9, 1000, '01:10:00'),
+    cell('sor4-estel', 9, 2000, '00:04:00'),
+  ]
+  const { page } = device
+  const marked = async (high: string, low: string) => {
+    await expect(page.locator('.cell.highest')).toHaveCount(1)
+    await expect(page.locator('.cell.lowest')).toHaveCount(1)
+    await expect(page.locator('.cell.highest button')).toHaveAttribute('title', new RegExp(`^${high}\n`))
+    await expect(page.locator('.cell.lowest button')).toHaveAttribute('title', new RegExp(`^${low}\n`))
+  }
+  await device.start(seed(runs), 'coop')
+  await marked('Highest level\nSoR4 Axel \\+ SoR4 Blaze', 'Lowest level\nSoR4 Axel \\+ SoR4 Floyd')
+  await device.click('Total score')
+  await marked('Highest total score\nSoR4 Axel \\+ SoR4 Cherry', 'Lowest total score\nSoR4 Axel \\+ SoR4 Adam')
+  await device.click('Time')
+  await marked('Longest run\nSoR4 Axel \\+ SoR4 Adam', 'Shortest run\nSoR4 Axel \\+ SoR4 Estel')
+  const look = () =>
+    page.locator('.cell.highest button').evaluate((el) => getComputedStyle(el).backgroundPosition)
+  const before = await look()
+  await expect.poll(look).not.toBe(before) // the rainbow really moves
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const still = await look()
+  await page.waitForTimeout(200)
+  expect(await look()).toBe(still)
+  await page.locator('.cell.lowest button').click()
+  await expect(page.getByLabel('Level reached')).toHaveValue('9')
+})
+
+test('a single run is only marked as the highest', async ({ device }) => {
+  await device.start(seed([run('sor4-axel', 'sor4-axel', [2, 1], 1)]), 'coop')
+  await expect(device.page.locator('.cell.highest')).toHaveCount(1)
+  await expect(device.page.locator('.cell.lowest')).toHaveCount(0)
+})

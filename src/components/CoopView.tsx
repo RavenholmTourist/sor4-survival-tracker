@@ -3,7 +3,7 @@ import { CHARACTERS, getCharacter, isGameBoundary } from '../characters'
 import type { RunStore } from '../lib/useRunStore'
 import { formatNumber, levelColor, pickRandom, sumTimes } from '../lib/time'
 import type { CoopRun, Player, SoloRun } from '../types'
-import { coopCheers, coopCounts, coopMastered, frameClass, frameTitle, onThisDay, paceText, recordText, rivalLine, type Cheer } from '../lib/fun'
+import { coopCheers, coopCounts, coopMastered, extremes, frameClass, frameTitle, onThisDay, paceText, recordText, rivalLine, type Cheer } from '../lib/fun'
 import { initial as playerInitial, pairKey, pairLabel, pairingKey, runPairing, total, winner, type Side } from '../lib/coop'
 import { Celebration } from './Celebration'
 import { CoopStats } from './CoopStats'
@@ -14,6 +14,11 @@ import { CharacterFace, ScratchCard, type Cover } from './ScratchCard'
 import { Progress, SegmentedControl, StatCard } from './Stats'
 
 type CellMode = 'level' | 'score' | 'time'
+const MODE_EXTREMES: Record<CellMode, [string, string]> = {
+  level: ['Highest level', 'Lowest level'],
+  score: ['Highest total score', 'Lowest total score'],
+  time: ['Longest run', 'Shortest run'],
+}
 const key = pairKey
 const PAIRING_KEY = 'sor4.pairing'
 
@@ -88,6 +93,7 @@ export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun
   const mastered = useMemo(() => counts.map(coopMastered), [counts])
   const doneA = (suggestion && counts[0].get(suggestion.a)) ?? 0
   const doneB = (suggestion && counts[1].get(suggestion.b)) ?? 0
+  const extreme = useMemo(() => extremes([...byPair.values()], mode), [byPair, mode])
   const memory = useMemo(() => onThisDay(pairRuns), [pairRuns])
   const pace = useMemo(() => paceText(pairRuns, byPair.size, CHARACTERS.length ** 2), [pairRuns, byPair])
 
@@ -327,33 +333,40 @@ export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun
                   const run = byPair.get(key(t.id, c.id))
                   const w = run ? winner(run) : null
                   const isSuggested = fullyRevealed && suggestion?.a === t.id && suggestion?.b === c.id
+                  const isHigh = run !== undefined && run.id === extreme.high
+                  const isLow = run !== undefined && run.id === extreme.low
+                  const mark = isHigh ? `${MODE_EXTREMES[mode][0]}\n` : isLow ? `${MODE_EXTREMES[mode][1]}\n` : ''
+                  const main =
+                    run &&
+                    (mode === 'level'
+                      ? run.level
+                      : mode === 'score'
+                        ? `${Math.round(total(run) / 1000)}k`
+                        : run.time.replace(/^00:/, ''))
                   const cls = [
                     'cell',
                     run ? 'played' : 'open',
                     isGameBoundary(ci) ? 'boundary' : '',
                     isSuggested ? 'suggested' : '',
+                    isHigh ? 'highest' : isLow ? 'lowest' : '',
                     hover && (hover.a === t.id || hover.b === c.id) ? 'crosshair' : '',
                   ].join(' ')
                   return (
                     <td key={c.id} className={cls}>
                       <button
-                        style={run ? { background: levelColor(run.level) } : undefined}
+                        style={run && !isHigh ? { background: levelColor(run.level) } : undefined}
                         onMouseEnter={() => setHover({ a: t.id, b: c.id })}
                         onClick={() => setForm(run ? coopDraftOf(run) : { charA: t.id, charB: c.id })}
                         title={
                           run
-                            ? `${pairLabel(t.id, c.id)}\nLvl ${run.level} · ${run.time}\n${playerA.name} ${formatNumber(run.players[0].score)} · ${playerB.name} ${formatNumber(run.players[1].score)}\nTotal ${formatNumber(total(run))}`
+                            ? `${mark}${pairLabel(t.id, c.id)}\nLvl ${run.level} · ${run.time}\n${playerA.name} ${formatNumber(run.players[0].score)} · ${playerB.name} ${formatNumber(run.players[1].score)}\nTotal ${formatNumber(total(run))}`
                             : `${pairLabel(t.id, c.id)}\nNot played yet - click to log`
                         }
                       >
                         {run ? (
                           <>
-                            <span className="cell-main">
-                              {mode === 'level'
-                                ? run.level
-                                : mode === 'score'
-                                  ? `${Math.round(total(run) / 1000)}k`
-                                  : run.time.replace(/^00:/, '')}
+                            <span className="cell-main" data-text={main}>
+                              {main}
                             </span>
                             <span className={`winner-dot ${w === 'tie' ? 'tie' : w === 0 ? 'a' : 'b'}`}>
                               {w === 'tie' ? '=' : playerInitial((w === 0 ? playerA : playerB).name)}

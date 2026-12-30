@@ -4,7 +4,7 @@ A browser app for tracking Streets of Rage 4 Survival mode completion challenges
 
 - **Co-op**: a 21×21 matrix of every ordered character pairing (441 cells) for a chosen pair of players. Head-to-head win scoreboard, a randomiser that only picks unplayed pairings, scratch-card reveals, and a stats deck.
 - **Solo Deep**: a 21×4 matrix of character × Blitz/Star move combos per player (78 valid). SoR1 Axel, Blaze and Adam have no Alternate Blitz, so those cells are blocked.
-- **Extras**: records, special covers and 5th/10th/15th-run seals on the scratch cards, celebrations after notable runs, bronze/silver/gold and mastery frames in the matrix, achievements, a finish estimate and "on this day". All worked out from your runs.
+- **Extras**: records, special covers and 5th/10th/15th-run seals on the scratch cards, celebrations after notable runs, bronze/silver/gold and mastery frames in the matrix, its highest and lowest cells marked, achievements, a finish estimate and "on this day". All worked out from your runs.
 - **History**: every run in one searchable, sortable list. Click a run to edit it, including its date.
 - **Players**: 1–4 named profiles, each with a colour. Co-op matrices and stats are per ordered pairing; solo progress is per player.
 

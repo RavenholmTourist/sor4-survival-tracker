@@ -1,6 +1,6 @@
 import { CHARACTERS, GAMES, getCharacter } from '../characters'
 import type { CoopRun, SoloRun } from '../types'
-import { runPairing, streaks, winner, type Side } from './coop'
+import { runPairing, streaks, total, winner, type Side } from './coop'
 import { formatNumber, parseTime } from './time'
 
 /** Everything here is worked out from the logged runs; nothing extra is stored. */
@@ -45,6 +45,19 @@ export function frameClass(count: number, max: number): string {
 /** Tooltip for the same header, e.g. "Ann: 5/21 runs". */
 export const frameTitle = (name: string, count: number, max: number) =>
   count >= max ? `Mastered by ${name} (${max}/${max} runs)` : `${name}: ${count}/${max} runs`
+
+/** The single highest and lowest run for a matrix tab. Equal levels are split by time, then score. */
+export function extremes(runs: CoopRun[], mode: 'level' | 'score' | 'time'): { high?: string; low?: string } {
+  const rank = (r: CoopRun) => {
+    const time = parseTime(r.time) ?? 0
+    if (mode === 'score') return [total(r), r.level, time]
+    return mode === 'time' ? [time, r.level, total(r)] : [r.level, time, total(r)]
+  }
+  const sorted = runs
+    .map((r) => ({ id: r.id, rank: rank(r) }))
+    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2])
+  return { high: sorted.at(-1)?.id, low: sorted.length > 1 ? sorted[0].id : undefined }
+}
 
 // ---- Scratch cards ----
 
