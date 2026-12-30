@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Player } from '../types'
-import { dbGet, dbSet, DB_KEYS } from './db'
+import { dbGet, dbSet, dbUpdate, DB_KEYS } from './db'
 
 export const MAX_PLAYERS = 4
 
@@ -50,24 +50,19 @@ export function usePlayers(): PlayersStore {
     setPlayers(next)
   }, [])
 
-  const save = useCallback(
-    async (p: Player) => {
-      const cur = (await dbGet<Player[]>(DB_KEYS.players)) ?? []
-      const next = cur.some((x) => x.id === p.id) ? cur.map((x) => (x.id === p.id ? p : x)) : [...cur, p]
-      await persist(next)
-    },
-    [persist],
-  )
+  const save = useCallback(async (p: Player) => {
+    setPlayers(
+      await dbUpdate<Player[]>(DB_KEYS.players, (cur = []) =>
+        cur.some((x) => x.id === p.id) ? cur.map((x) => (x.id === p.id ? p : x)) : [...cur, p],
+      ),
+    )
+  }, [])
 
   const saveAll = useCallback((list: Player[]) => persist(list), [persist])
 
-  const remove = useCallback(
-    async (id: string) => {
-      const cur = (await dbGet<Player[]>(DB_KEYS.players)) ?? []
-      await persist(cur.filter((p) => p.id !== id))
-    },
-    [persist],
-  )
+  const remove = useCallback(async (id: string) => {
+    setPlayers(await dbUpdate<Player[]>(DB_KEYS.players, (cur = []) => cur.filter((p) => p.id !== id)))
+  }, [])
 
   const get = useCallback((id: string) => players?.find((p) => p.id === id) ?? UNKNOWN_PLAYER, [players])
 

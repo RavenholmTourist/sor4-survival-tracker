@@ -3,7 +3,6 @@ const STORE = 'kv'
 
 let dbPromise: Promise<IDBDatabase> | null = null
 const writeListeners = new Set<(key: string) => void>()
-let notificationMuteDepth = 0
 
 function openDb(): Promise<IDBDatabase> {
   // One shared connection for the app's lifetime — closing it per-transaction
@@ -12,10 +11,16 @@ function openDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, 1)
     req.onupgradeneeded = () => req.result.createObjectStore(STORE)
     req.onsuccess = () => {
-      req.result.onversionchange = () => req.result.close()
+      req.result.onversionchange = () => {
+        req.result.close()
+        dbPromise = null
+      }
       resolve(req.result)
     }
-    req.onerror = () => reject(req.error)
+    req.onerror = () => {
+      dbPromise = null // let a later call retry instead of caching the failure
+      reject(req.error)
+    }
   })
   return dbPromise
 }
@@ -25,16 +30,16 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   return new Promise((resolve, reject) => {
     const t = db.transaction(STORE, mode)
     const req = fn(t.objectStore(STORE))
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-    t.onerror = () => reject(t.error)
+    // Wait for the commit: a request can succeed and still be rolled back (e.g. quota).
+    t.oncomplete = () => resolve(req.result)
+    t.onerror = () => reject(t.error ?? req.error)
+    t.onabort = () => reject(t.error ?? new Error('Storage write was aborted.'))
   })
 }
 
 export const dbGet = <T>(key: string) => tx<T | undefined>('readonly', (s) => s.get(key))
 
 function notifyWrite(key: string) {
-  if (notificationMuteDepth > 0) return
   for (const listener of writeListeners) {
     try {
       listener(key)
@@ -59,13 +64,65 @@ export function subscribeDbWrites(listener: (key: string) => void): () => void {
   return () => writeListeners.delete(listener)
 }
 
-export async function withoutDbWriteNotifications<T>(run: () => Promise<T>): Promise<T> {
-  notificationMuteDepth++
-  try {
-    return await run()
-  } finally {
-    notificationMuteDepth--
-  }
+/** Read-modify-write one key in a single transaction, so concurrent updates can't overwrite each other. */
+export async function dbUpdate<T>(key: string, fn: (current: T | undefined) => T): Promise<T> {
+  const db = await openDb()
+  const next = await new Promise<T>((resolve, reject) => {
+    const t = db.transaction(STORE, 'readwrite')
+    const store = t.objectStore(STORE)
+    const req = store.get(key) as IDBRequest<T | undefined>
+    let value: T
+    let failure: unknown = null
+    req.onsuccess = () => {
+      try {
+        value = fn(req.result)
+        store.put(value, key)
+      } catch (e) {
+        failure = e
+        t.abort()
+      }
+    }
+    t.oncomplete = () => resolve(value)
+    t.onabort = () => reject(failure ?? t.error ?? new Error('Storage write was aborted.'))
+  })
+  notifyWrite(key)
+  return next
+}
+
+/**
+ * Replace several keys in one transaction, but only if `check` accepts their current values.
+ * Returns false (writing nothing) otherwise. Does not notify write listeners: used by Drive restore.
+ */
+export async function dbReplaceIf(
+  entries: Record<string, unknown>,
+  check: (current: Record<string, unknown>) => boolean,
+): Promise<boolean> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, 'readwrite')
+    const store = t.objectStore(STORE)
+    const keys = Object.keys(entries)
+    const current: Record<string, unknown> = {}
+    let remaining = keys.length
+    let replaced = false
+    let failure: unknown = null
+    for (const key of keys) {
+      const req = store.get(key)
+      req.onsuccess = () => {
+        current[key] = req.result
+        if (--remaining > 0) return
+        try {
+          replaced = check(current)
+          if (replaced) keys.forEach((k) => store.put(entries[k], k))
+        } catch (e) {
+          failure = e
+          t.abort()
+        }
+      }
+    }
+    t.oncomplete = () => resolve(replaced)
+    t.onabort = () => reject(failure ?? t.error ?? new Error('Storage write was aborted.'))
+  })
 }
 
 export const DB_KEYS = {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CHARACTERS } from '../characters'
-import { buildBackup, downloadJson, parseBackup } from '../lib/backup'
+import { buildBackup, downloadJson, isLegacyCoopRun, isLegacySoloRun, parseBackup } from '../lib/backup'
+import { pairKey, runPairing } from '../lib/coop'
 import { prepareGoogleDriveSignIn } from '../lib/googleDrive'
 import { usePortraits } from '../lib/portraits'
 import type { DriveSyncController } from '../lib/useDriveSync'
@@ -25,11 +26,35 @@ type PendingImport =
   | { kind: 'legacy-coop'; runs: LegacyCoopRun[] }
   | { kind: 'legacy-solo'; runs: LegacySoloRun[] }
 
-function mergeById<T extends { id: string }>(existing: T[], incoming: T[]): { merged: T[]; added: number } {
-  const seen = new Set(existing.map((r) => r.id))
-  const fresh = incoming.filter((r) => !seen.has(r.id))
-  return { merged: [...existing, ...fresh], added: fresh.length }
+const coopCell = (r: CoopRun) => `${runPairing(r)}|${pairKey(r.players[0].char, r.players[1].char)}`
+const soloCell = (r: SoloRun) => `${r.playerId}|${r.character}|${r.blitz}|${r.star}`
+
+/** Append incoming runs, skipping known ids and matrix cells that already hold a run. */
+function mergeRuns<T extends { id: string }>(existing: T[], incoming: T[], cellOf: (r: T) => string): T[] {
+  const ids = new Set(existing.map((r) => r.id))
+  const cells = new Set(existing.map(cellOf))
+  const merged = [...existing]
+  for (const r of incoming) {
+    if (ids.has(r.id) || cells.has(cellOf(r))) continue
+    ids.add(r.id)
+    cells.add(cellOf(r))
+    merged.push(r)
+  }
+  return merged
 }
+
+/** Merge into the latest stored runs; returns how many were added. */
+async function importRuns<T extends { id: string }>(store: RunStore<T>, incoming: T[], cellOf: (r: T) => string) {
+  let added = 0
+  await store.mutate((cur) => {
+    const merged = mergeRuns(cur, incoming, cellOf)
+    added = merged.length - cur.length
+    return merged
+  })
+  return added
+}
+
+const INVALID_RUNS = 'Nothing imported — this file contains runs with missing fields or unknown characters.'
 
 function PlayerSelect({ players, value, onChange }: { players: Player[]; value: string; onChange: (id: string) => void }) {
   return (
@@ -48,6 +73,7 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
   const { overrides, setOverride, removeOverride } = usePortraits()
   const [editing, setEditing] = useState<PlayerDraft & { id?: string } | null>(null)
   const [overrideChar, setOverrideChar] = useState('')
+  const [playerError, setPlayerError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [googleReady, setGoogleReady] = useState(false)
   const [googleLoadError, setGoogleLoadError] = useState<string | null>(null)
@@ -99,21 +125,27 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
         setPending({ kind: 'backup', data: backup })
       } else if (parsed && !Array.isArray(parsed) && Array.isArray(parsed.coop)) {
         // Old app's "Export JSON" shape: {coop: [...], solo: [...]}
+        const legacySolo: unknown[] = Array.isArray(parsed.solo) ? parsed.solo : []
+        if (!parsed.coop.every(isLegacyCoopRun) || !legacySolo.every(isLegacySoloRun)) return setStatus(INVALID_RUNS)
         setMapA(list[0]?.id ?? '')
         setMapB(list[1]?.id ?? list[0]?.id ?? '')
         setMapSolo(list[0]?.id ?? '')
         setPending({
           kind: 'legacy-bundle',
           coop: parsed.coop as LegacyCoopRun[],
-          solo: (Array.isArray(parsed.solo) ? parsed.solo : []) as LegacySoloRun[],
+          solo: legacySolo as LegacySoloRun[],
         })
-      } else if (Array.isArray(parsed) && parsed.length && parsed[0].thomas !== undefined) {
+      } else if (Array.isArray(parsed) && parsed.length && parsed[0]?.thomas !== undefined) {
+        if (!parsed.every(isLegacyCoopRun)) return setStatus(INVALID_RUNS)
         setMapA(list[0]?.id ?? '')
         setMapB(list[1]?.id ?? list[0]?.id ?? '')
         setPending({ kind: 'legacy-coop', runs: parsed as LegacyCoopRun[] })
-      } else if (Array.isArray(parsed) && parsed.length && parsed[0].character !== undefined) {
+      } else if (Array.isArray(parsed) && parsed.length && parsed[0]?.character !== undefined) {
+        if (!parsed.every(isLegacySoloRun)) return setStatus(INVALID_RUNS)
         setMapA(list[0]?.id ?? '')
         setPending({ kind: 'legacy-solo', runs: parsed as LegacySoloRun[] })
+      } else if (parsed?.app === 'sor4-survival-tracker') {
+        setStatus(INVALID_RUNS)
       } else {
         setStatus('Unrecognised file — expected a tracker backup or legacy runs JSON.')
       }
@@ -144,11 +176,10 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
           time: r.time,
         }))
         const soloMapped: SoloRun[] = pending.solo.map((r) => ({ ...r, playerId: mapSolo }))
-        const c = mergeById(coopRuns, coopMapped)
-        const s = mergeById(soloRuns, soloMapped)
-        await coop.setAll(c.merged)
-        await solo.setAll(s.merged)
-        setStatus(`Imported ${c.added} co-op and ${s.added} solo runs.`)
+        const c = await importRuns(coop, coopMapped, coopCell)
+        const s = await importRuns(solo, soloMapped, soloCell)
+        const skipped = coopMapped.length + soloMapped.length - c - s
+        setStatus(`Imported ${c} co-op and ${s} solo runs (${skipped} already logged).`)
       } else if (pending.kind === 'legacy-coop') {
         if (mapA === mapB) return setStatus('Pick two different players for the mapping.')
         const mapped: CoopRun[] = pending.runs.map((r) => ({
@@ -161,37 +192,56 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
           level: r.level,
           time: r.time,
         }))
-        const { merged, added } = mergeById(coopRuns, mapped)
-        await coop.setAll(merged)
+        const added = await importRuns(coop, mapped, coopCell)
         setStatus(`Imported ${added} of ${pending.runs.length} legacy co-op runs (${pending.runs.length - added} already existed).`)
       } else {
         const mapped: SoloRun[] = pending.runs.map((r) => ({ ...r, playerId: mapA }))
-        const { merged, added } = mergeById(soloRuns, mapped)
-        await solo.setAll(merged)
+        const added = await importRuns(solo, mapped, soloCell)
         setStatus(`Imported ${added} of ${pending.runs.length} legacy solo runs (${pending.runs.length - added} already existed).`)
       }
       setPending(null)
     } catch (e) {
+      setPending(null) // the status line sits behind the dialog
       setStatus((e as Error).message)
     }
   }
 
   async function eraseAll() {
-    if (!confirm('Erase ALL players and runs stored on this device? This cannot be undone.')) return
+    if (
+      !confirm(
+        'Erase ALL players and runs stored on this device? This cannot be undone. Any Google Drive backup is kept, and Drive will be disconnected.',
+      )
+    )
+      return
     if (!confirm('Really sure? Export a backup first if you might want this data later.')) return
-    await coop.setAll([])
-    await solo.setAll([])
-    await saveAll([])
-    await Promise.all(Object.keys(overrides).map((id) => removeOverride(id)))
-    setStatus('All data erased.')
+    try {
+      // Must come first: otherwise the erase would sync to Drive and wipe the backup too.
+      await driveSync.forget()
+      await coop.setAll([])
+      await solo.setAll([])
+      await saveAll([])
+      await Promise.all(Object.keys(overrides).map((id) => removeOverride(id)))
+      setStatus('All data on this device erased.')
+    } catch (e) {
+      setStatus((e as Error).message)
+    }
+  }
+
+  function closeEditor() {
+    setEditing(null)
+    setPlayerError(null)
   }
 
   async function savePlayer() {
     if (!editing?.name.trim()) return
     const dupe = list.some((p) => p.name.trim().toLowerCase() === editing.name.trim().toLowerCase() && p.id !== editing.id)
-    if (dupe) return setStatus('Another player already has that name.')
-    await save({ id: editing.id ?? crypto.randomUUID(), name: editing.name.trim(), color: editing.color })
-    setEditing(null)
+    if (dupe) return setPlayerError('Another player already has that name.')
+    try {
+      await save({ id: editing.id ?? crypto.randomUUID(), name: editing.name.trim(), color: editing.color })
+      closeEditor()
+    } catch (e) {
+      setPlayerError((e as Error).message)
+    }
   }
 
   return (
@@ -388,11 +438,19 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
       </p>
 
       {editing && (
-        <Modal title={editing.id ? 'Edit player' : 'Add player'} onClose={() => setEditing(null)}>
-          <PlayerFields value={editing} onChange={(v) => setEditing({ ...editing, ...v })} autoFocus />
+        <Modal title={editing.id ? 'Edit player' : 'Add player'} onClose={closeEditor}>
+          <PlayerFields
+            value={editing}
+            onChange={(v) => {
+              setPlayerError(null)
+              setEditing({ ...editing, ...v })
+            }}
+            autoFocus
+          />
+          {playerError && <p className="form-error">{playerError}</p>}
           <div className="form-actions">
             <span className="spacer" />
-            <button className="btn ghost" onClick={() => setEditing(null)}>
+            <button className="btn ghost" onClick={closeEditor}>
               Cancel
             </button>
             <button className="btn primary" disabled={!editing.name.trim()} onClick={() => void savePlayer()}>

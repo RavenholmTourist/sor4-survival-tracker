@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { getCharacter } from '../characters'
-import { normalizeTime } from '../lib/time'
+import { localTimestamp, normalizeTime } from '../lib/time'
 import type { MoveVariant, Player, SoloRun } from '../types'
 import { CharacterSelect } from './CharacterSelect'
 import { Modal } from './Modal'
@@ -44,7 +44,7 @@ export function SoloRunForm({ runs, player, initial, saving, onSave, onDelete, o
       await onSave(
         {
           id: initial.id ?? crypto.randomUUID(),
-          loggedAt: initial.loggedAt ?? new Date().toISOString().slice(0, 19),
+          loggedAt: initial.loggedAt ?? localTimestamp(),
           playerId: player.id,
           character,
           blitz: effectiveBlitz,

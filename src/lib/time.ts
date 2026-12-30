@@ -23,6 +23,12 @@ export function sumTimes(times: string[]): string {
   return formatTime(times.reduce((acc, t) => acc + (parseTime(t) ?? 0), 0))
 }
 
+/** Local wall-clock timestamp (no zone suffix), which `new Date()` parses back as local time. */
+export function localTimestamp(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
 export function formatNumber(n: number): string {
   return n.toLocaleString('en-GB')
 }

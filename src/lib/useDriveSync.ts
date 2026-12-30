@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CoopRun, Player, SoloRun, TrackerBackup } from '../types'
 import { buildBackup } from './backup'
-import { dbGet, dbSet, DB_KEYS, subscribeDbWrites, withoutDbWriteNotifications } from './db'
+import { dbDel, dbGet, dbReplaceIf, dbSet, DB_KEYS, subscribeDbWrites } from './db'
 import {
   createDriveSnapshot,
   GOOGLE_CLIENT_ID,
@@ -33,6 +33,8 @@ export interface DriveSyncController {
   conflict: DriveConflict | null
   connect: () => Promise<void>
   disconnect: () => void
+  /** Disconnect and forget this device's sync history, leaving the Drive copy untouched. */
+  forget: () => Promise<void>
   syncNow: () => Promise<void>
   useCloudVersion: () => Promise<void>
   useDeviceVersion: () => Promise<void>
@@ -66,13 +68,16 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
   const meta = useRef<SyncMeta | null>(null)
   const pendingConflict = useRef<DriveConflict | null>(null)
   const busy = useRef(false)
+  // Bumped on disconnect so in-flight work can tell it has been superseded.
+  const session = useRef(0)
   const queued = useRef(false)
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncNowRef = useRef<() => Promise<void>>(async () => {})
   const restoreRef = useRef(onRestore)
   restoreRef.current = onRestore
 
-  const saveMeta = useCallback(async (snapshot: CloudSnapshot) => {
+  const saveMeta = useCallback(async (snapshot: CloudSnapshot, startedIn: number) => {
+    if (session.current !== startedIn) return
     const next: SyncMeta = {
       fileId: snapshot.fileId,
       version: snapshot.version,
@@ -80,6 +85,7 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
       lastSyncedAt: new Date().toISOString(),
     }
     await dbSet(DB_KEYS.cloudSync, next)
+    if (session.current !== startedIn) return
     meta.current = next
     setLastSyncedAt(next.lastSyncedAt)
     setError(null)
@@ -88,16 +94,34 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
     setStatus('connected')
   }, [])
 
-  const applyRemote = useCallback(async (snapshot: CloudSnapshot) => {
-    await withoutDbWriteNotifications(() =>
-      Promise.all([
-        dbSet(DB_KEYS.players, snapshot.backup.players),
-        dbSet(DB_KEYS.coopRuns, snapshot.backup.coop),
-        dbSet(DB_KEYS.soloRuns, snapshot.backup.solo),
-      ]).then(() => undefined),
+  /**
+   * Replace local data with the Drive copy. When `expectedLocal` is given and local data no longer
+   * matches it (a run was logged while we waited on Drive), nothing is written and a re-sync is queued.
+   */
+  const applyRemote = useCallback(async (snapshot: CloudSnapshot, startedIn: number, expectedLocal?: string) => {
+    const replaced = await dbReplaceIf(
+      {
+        [DB_KEYS.players]: snapshot.backup.players,
+        [DB_KEYS.coopRuns]: snapshot.backup.coop,
+        [DB_KEYS.soloRuns]: snapshot.backup.solo,
+      },
+      (cur) => {
+        if (session.current !== startedIn) return false
+        if (expectedLocal === undefined) return true
+        const local = buildBackup(
+          (cur[DB_KEYS.players] as Player[] | undefined) ?? [],
+          (cur[DB_KEYS.coopRuns] as CoopRun[] | undefined) ?? [],
+          (cur[DB_KEYS.soloRuns] as SoloRun[] | undefined) ?? [],
+        )
+        return backupFingerprint(local) === expectedLocal
+      },
     )
+    if (!replaced) {
+      if (session.current === startedIn) queued.current = true
+      return
+    }
     await restoreRef.current()
-    await saveMeta(snapshot)
+    await saveMeta(snapshot, startedIn)
   }, [saveMeta])
 
   const enterConflict = useCallback((local: TrackerBackup, remote: CloudSnapshot) => {
@@ -117,6 +141,7 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
     }
     if (pendingConflict.current) return
 
+    const startedIn = session.current
     busy.current = true
     setStatus('syncing')
     setError(null)
@@ -126,40 +151,43 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
       const previous = meta.current ?? (await dbGet<SyncMeta>(DB_KEYS.cloudSync)) ?? null
       meta.current = previous
       const remote = await readDriveSnapshot(accessToken)
+      if (session.current !== startedIn) return
 
       if (!remote) {
-        await saveMeta(await createDriveSnapshot(accessToken, local))
+        await saveMeta(await createDriveSnapshot(accessToken, local), startedIn)
         return
       }
 
       const remoteFingerprint = backupFingerprint(remote.backup)
       if (localFingerprint === remoteFingerprint) {
-        await saveMeta(remote)
+        await saveMeta(remote, startedIn)
         return
       }
 
       if (previous?.fileId === remote.fileId) {
         if (localFingerprint === previous.fingerprint) {
-          await applyRemote(remote)
+          await applyRemote(remote, startedIn, localFingerprint)
           return
         }
-        if (remoteFingerprint === previous.fingerprint) {
-          await saveMeta(await updateDriveSnapshot(accessToken, remote.fileId, local))
+        // Never auto-upload an empty device over a non-empty cloud copy; ask instead.
+        if (remoteFingerprint === previous.fingerprint && !isEmpty(local)) {
+          await saveMeta(await updateDriveSnapshot(accessToken, remote.fileId, local), startedIn)
           return
         }
       } else {
         if (isEmpty(local)) {
-          await applyRemote(remote)
+          await applyRemote(remote, startedIn, localFingerprint)
           return
         }
         if (isEmpty(remote.backup)) {
-          await saveMeta(await updateDriveSnapshot(accessToken, remote.fileId, local))
+          await saveMeta(await updateDriveSnapshot(accessToken, remote.fileId, local), startedIn)
           return
         }
       }
 
       enterConflict(local, remote)
     } catch (e) {
+      if (session.current !== startedIn) return
       setStatus('error')
       setError((e as Error).message)
     } finally {
@@ -181,32 +209,52 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
     }
     setStatus('connecting')
     setError(null)
+    const startedIn = session.current
     try {
-      token.current = await requestDriveAccessToken()
+      const accessToken = await requestDriveAccessToken()
+      if (session.current !== startedIn) return
+      token.current = accessToken
+      // Reconnecting re-evaluates any earlier conflict against fresh data.
+      pendingConflict.current = null
+      setConflict(null)
       const savedMeta = await dbGet<SyncMeta>(DB_KEYS.cloudSync)
       meta.current = savedMeta ?? null
       await syncNowRef.current()
     } catch (e) {
+      if (session.current !== startedIn) return
       setStatus('error')
       setError((e as Error).message)
     }
   }, [])
 
   const disconnect = useCallback(() => {
+    session.current++
     token.current = null
+    queued.current = false
+    if (debounce.current) clearTimeout(debounce.current)
+    debounce.current = null
     pendingConflict.current = null
     setConflict(null)
     setError(null)
     setStatus(GOOGLE_CLIENT_ID ? 'disconnected' : 'unconfigured')
   }, [])
 
+  const forget = useCallback(async () => {
+    disconnect()
+    await dbDel(DB_KEYS.cloudSync)
+    meta.current = null
+    setLastSyncedAt(null)
+  }, [disconnect])
+
   const useCloudVersion = useCallback(async () => {
     const current = pendingConflict.current
     if (!current) return
+    const startedIn = session.current
     setStatus('syncing')
     try {
-      await applyRemote(current.remote)
+      await applyRemote(current.remote, startedIn)
     } catch (e) {
+      if (session.current !== startedIn) return
       setStatus('error')
       setError((e as Error).message)
     }
@@ -216,11 +264,15 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
     const current = pendingConflict.current
     const accessToken = token.current
     if (!current || !accessToken) return
+    const startedIn = session.current
     setStatus('syncing')
     try {
       const local = await localBackup()
-      await saveMeta(await updateDriveSnapshot(accessToken, current.remote.fileId, local))
+      await saveMeta(await updateDriveSnapshot(accessToken, current.remote.fileId, local), startedIn)
+      // Pick up anything logged while the upload was in flight.
+      if (session.current === startedIn) await syncNowRef.current()
     } catch (e) {
+      if (session.current !== startedIn) return
       setStatus('error')
       setError((e as Error).message)
     }
@@ -258,6 +310,7 @@ export function useDriveSync(onRestore: () => Promise<void>): DriveSyncControlle
     conflict,
     connect,
     disconnect,
+    forget,
     syncNow,
     useCloudVersion,
     useDeviceVersion,

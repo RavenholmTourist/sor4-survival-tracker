@@ -47,6 +47,11 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
     if (players.length && !player) setPlayerIdState(players[0].id)
   }, [players, player])
 
+  // A roll belongs to the player it was made for.
+  useEffect(() => {
+    setSuggestion(null)
+  }, [playerId])
+
   const setPlayerId = (id: string) => {
     setPlayerIdState(id)
     localStorage.setItem(SOLO_PLAYER_KEY, id)
@@ -100,7 +105,7 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
 
       <div className="dashboard">
         <div className="stat-stack">
-          <StatCard label="Progress" value={<Progress done={playerRuns.length} total={VALID.length} />} />
+          <StatCard label="Progress" value={<Progress done={byKey.size} total={VALID.length} />} />
           <div className="stat-row tight">
             <StatCard label="Time played" value={sumTimes(playerRuns.map((r) => r.time))} />
             <StatCard label="Highest level" value={playerRuns.length ? Math.max(...playerRuns.map((r) => r.level)) : '-'} />

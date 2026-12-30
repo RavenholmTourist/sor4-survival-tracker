@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CoopView } from './components/CoopView'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Onboarding } from './components/Onboarding'
 import { SettingsView } from './components/SettingsView'
 import { SoloView } from './components/SoloView'
@@ -79,15 +80,17 @@ export default function App() {
       {error && (
         <div className="banner-error">
           {error}{' '}
-          <button className="btn ghost small" onClick={() => void (coop.error ? coop.reload() : solo.reload())}>
+          <button className="btn ghost small" onClick={() => void Promise.all([playersStore.reload(), coop.reload(), solo.reload()])}>
             Retry
           </button>
         </div>
       )}
       <main>
-        {tab === 'coop' && <CoopView store={coop} players={players} />}
-        {tab === 'solo' && <SoloView store={solo} players={players} />}
-        {tab === 'settings' && <SettingsView playersStore={playersStore} coop={coop} solo={solo} driveSync={driveSync} />}
+        <ErrorBoundary key={tab}>
+          {tab === 'coop' && <CoopView store={coop} players={players} />}
+          {tab === 'solo' && <SoloView store={solo} players={players} />}
+          {tab === 'settings' && <SettingsView playersStore={playersStore} coop={coop} solo={solo} driveSync={driveSync} />}
+        </ErrorBoundary>
       </main>
       {showOnboarding && <Onboarding onSave={playersStore.saveAll} onClose={() => setOnboardingDismissed(true)} />}
     </div>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { getCharacter } from '../characters'
-import { normalizeTime } from '../lib/time'
+import { localTimestamp, normalizeTime } from '../lib/time'
 import type { CoopRun, Player } from '../types'
 import { CharacterSelect } from './CharacterSelect'
 import { Modal } from './Modal'
@@ -66,7 +66,7 @@ export function CoopRunForm({ runs, a, b, initial, saving, onSave, onDelete, onC
       await onSave(
         {
           id: initial.id ?? crypto.randomUUID(),
-          loggedAt: initial.loggedAt ?? new Date().toISOString().slice(0, 19),
+          loggedAt: initial.loggedAt ?? localTimestamp(),
           players: [
             { playerId: a.id, char: charA, score: toScore(scoreA) },
             { playerId: b.id, char: charB, score: toScore(scoreB) },

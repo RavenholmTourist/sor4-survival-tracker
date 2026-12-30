@@ -37,6 +37,8 @@ export const CHARACTERS: Character[] = ROSTER.flatMap(([game, names]) =>
 
 const BY_ID = new Map(CHARACTERS.map((c) => [c.id, c]))
 
+export const isCharacterId = (id: unknown): id is string => typeof id === 'string' && BY_ID.has(id)
+
 export function getCharacter(id: string): Character {
   const c = BY_ID.get(id)
   if (!c) throw new Error(`Unknown character ${id}`)

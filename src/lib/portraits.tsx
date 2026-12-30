@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { dbGet, dbSet, DB_KEYS } from './db'
+import { dbGet, dbUpdate, DB_KEYS } from './db'
 
 interface PortraitsStore {
   /** Character id -> object URL for a user-uploaded portrait override. */
@@ -32,8 +32,7 @@ export function PortraitsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const setOverride = useCallback(async (charId: string, blob: Blob) => {
-    const stored = (await dbGet<Record<string, Blob>>(DB_KEYS.portraits)) ?? {}
-    await dbSet(DB_KEYS.portraits, { ...stored, [charId]: blob })
+    await dbUpdate<Record<string, Blob>>(DB_KEYS.portraits, (stored) => ({ ...stored, [charId]: blob }))
     setOverrides((cur) => {
       if (cur[charId]) URL.revokeObjectURL(cur[charId])
       const url = URL.createObjectURL(blob)
@@ -43,9 +42,11 @@ export function PortraitsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const removeOverride = useCallback(async (charId: string) => {
-    const stored = (await dbGet<Record<string, Blob>>(DB_KEYS.portraits)) ?? {}
-    delete stored[charId]
-    await dbSet(DB_KEYS.portraits, stored)
+    await dbUpdate<Record<string, Blob>>(DB_KEYS.portraits, (stored) => {
+      const next = { ...stored }
+      delete next[charId]
+      return next
+    })
     setOverrides((cur) => {
       if (cur[charId]) URL.revokeObjectURL(cur[charId])
       const next = { ...cur }

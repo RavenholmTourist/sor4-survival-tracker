@@ -1,4 +1,5 @@
-import type { CoopRun, Player, SoloRun, TrackerBackup } from '../types'
+import { isCharacterId } from '../characters'
+import type { CoopRun, LegacyCoopRun, LegacySoloRun, Player, SoloRun, TrackerBackup } from '../types'
 
 /** Serialize the full app state. Shared by JSON export and (later) Drive sync. */
 export function buildBackup(players: Player[], coop: CoopRun[], solo: SoloRun[]): TrackerBackup {
@@ -19,7 +20,7 @@ export function parseBackup(value: unknown): TrackerBackup | null {
   const isSide = (side: unknown) => {
     if (!side || typeof side !== 'object') return false
     const s = side as { playerId?: unknown; char?: unknown; score?: unknown }
-    return typeof s.playerId === 'string' && typeof s.char === 'string' && typeof s.score === 'number'
+    return typeof s.playerId === 'string' && isCharacterId(s.char) && typeof s.score === 'number'
   }
   const isCoop = (run: unknown) => {
     if (!run || typeof run !== 'object') return false
@@ -42,7 +43,7 @@ export function parseBackup(value: unknown): TrackerBackup | null {
       typeof r.id === 'string' &&
       typeof r.loggedAt === 'string' &&
       typeof r.playerId === 'string' &&
-      typeof r.character === 'string' &&
+      isCharacterId(r.character) &&
       (r.blitz === 'default' || r.blitz === 'alternate') &&
       (r.star === 'default' || r.star === 'alternate') &&
       typeof r.level === 'number' &&
@@ -67,6 +68,33 @@ export function parseBackup(value: unknown): TrackerBackup | null {
   )
     return v as TrackerBackup
   return null
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object'
+
+const hasLegacyBase = (r: Record<string, unknown>) =>
+  typeof r.id === 'string' && typeof r.loggedAt === 'string' && typeof r.level === 'number' && typeof r.time === 'string'
+
+export function isLegacyCoopRun(r: unknown): r is LegacyCoopRun {
+  return (
+    isRecord(r) &&
+    hasLegacyBase(r) &&
+    isCharacterId(r.thomas) &&
+    isCharacterId(r.craig) &&
+    typeof r.thomasScore === 'number' &&
+    typeof r.craigScore === 'number'
+  )
+}
+
+export function isLegacySoloRun(r: unknown): r is LegacySoloRun {
+  return (
+    isRecord(r) &&
+    hasLegacyBase(r) &&
+    isCharacterId(r.character) &&
+    (r.blitz === 'default' || r.blitz === 'alternate') &&
+    (r.star === 'default' || r.star === 'alternate') &&
+    typeof r.score === 'number'
+  )
 }
 
 export function downloadJson(data: unknown, filename: string) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { dbGet, dbSet, DB_KEYS } from './db'
+import { dbGet, dbSet, dbUpdate, DB_KEYS } from './db'
 
 export interface RunStore<T> {
   runs: T[]
@@ -58,9 +58,7 @@ export function useRunStore<T>(kind: 'coop' | 'solo'): RunStore<T> {
       setSaving(true)
       setError(null)
       try {
-        const next = fn((await dbGet<T[]>(key)) ?? [])
-        await dbSet(key, next)
-        setRuns(next)
+        setRuns(await dbUpdate<T[]>(key, (cur) => fn(cur ?? [])))
       } catch (e) {
         setError((e as Error).message)
         throw e

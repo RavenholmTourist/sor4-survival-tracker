@@ -47,6 +47,11 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
       setPairIds([players[0].id, players[1].id])
   }, [players, pairingValid])
 
+  // A roll belongs to the pairing it was made for.
+  useEffect(() => {
+    setSuggestion(null)
+  }, [aId, bId])
+
   const setPairing = (next: [string, string]) => {
     setPairIds(next)
     localStorage.setItem(PAIRING_KEY, JSON.stringify(next))
@@ -104,7 +109,7 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
   }
   if (!pairingValid) return null // effect above will pick a valid pairing
 
-  const allDone = pairRuns.length >= CHARACTERS.length ** 2
+  const allDone = byPair.size >= CHARACTERS.length ** 2
 
   return (
     <section
@@ -199,7 +204,7 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
       </div>
 
       <div className="stat-row">
-        <StatCard label="Progress" value={<Progress done={pairRuns.length} total={CHARACTERS.length ** 2} />} />
+        <StatCard label="Progress" value={<Progress done={byPair.size} total={CHARACTERS.length ** 2} />} />
         <StatCard label="Time played" value={sumTimes(pairRuns.map((r) => r.time))} />
         <StatCard
           label="Highest level"
