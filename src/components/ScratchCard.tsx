@@ -10,6 +10,31 @@ const COVER_LABEL: Record<Cover, string> = {
   new: ' (new character)',
 }
 
+/** Run numbers with a character that earn a seal on the card. */
+const SEALS = new Map([
+  [5, 'bronze'],
+  [10, 'silver'],
+  [15, 'gold'],
+])
+const SEAL_EDGE = Array.from({ length: 48 }, (_, i) => {
+  const r = i % 2 ? 43 : 49
+  const angle = (i * Math.PI) / 24
+  return `${(50 + r * Math.cos(angle)).toFixed(1)},${(50 + r * Math.sin(angle)).toFixed(1)}`
+}).join(' ')
+
+function Seal({ n, metal }: { n: number; metal: string }) {
+  return (
+    <svg className={`scratch-seal ${metal}`} viewBox="0 0 100 100" aria-hidden>
+      <polygon points={SEAL_EDGE} />
+      <circle cx="50" cy="50" r="35" />
+      <text x="50" y="66" textAnchor="middle">
+        {n}
+        <tspan className="seal-th">TH</tspan>
+      </text>
+    </svg>
+  )
+}
+
 interface Props {
   title: string
   accent: string
@@ -17,6 +42,8 @@ interface Props {
   locked?: boolean
   lockedHint?: string
   cover?: Cover
+  /** Which run with this character the card is for; the 5th, 10th and 15th get a seal. */
+  runNumber?: number
   /** Shown under the card once it is revealed. */
   record?: string
   onReveal: () => void
@@ -134,7 +161,7 @@ function clearedFraction(canvas: HTMLCanvasElement) {
   return clear / total
 }
 
-export function ScratchCard({ title, accent, revealed, locked, lockedHint, cover = 'foil', record, onReveal, children }: Props) {
+export function ScratchCard({ title, accent, revealed, locked, lockedHint, cover = 'foil', runNumber = 0, record, onReveal, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ x: number; y: number; moved: number; start: number; strokes: number } | null>(null)
 
@@ -211,7 +238,8 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, cover
     if (isTap || clearedFraction(e.currentTarget) >= CLEAR_THRESHOLD) reveal()
   }
 
-  const cls = ['scratch-card', revealed ? 'revealed' : '', locked ? 'locked' : '', cover].join(' ')
+  const metal = SEALS.get(runNumber)
+  const cls = ['scratch-card', revealed ? 'revealed' : '', locked ? 'locked' : '', cover, metal ? `sealed ${metal}` : ''].join(' ')
   return (
     <div className="scratch-slot">
       <span className="scratch-title" style={{ color: accent }}>
@@ -225,7 +253,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, cover
           ref={canvasRef}
           className="scratch-cover"
           role="button"
-          aria-label={locked ? lockedHint : `Reveal ${title}${COVER_LABEL[cover]}`}
+          aria-label={locked ? lockedHint : `Reveal ${title}${COVER_LABEL[cover]}${metal ? ` (${runNumber}th run with this character)` : ''}`}
           tabIndex={revealed || locked ? -1 : 0}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -234,6 +262,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, cover
           onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && reveal()}
         />
         {locked && <div className="scratch-lock">{lockedHint}</div>}
+        {metal && <Seal n={runNumber} metal={metal} />}
         <div className="scratch-flash" />
       </div>
       {record !== undefined && <span className="scratch-record">{revealed ? record : ''}</span>}
@@ -255,7 +284,7 @@ export function CharacterFace({ id, game, name, done, max }: {
       <span className={`game-tag game-${game.toLowerCase()}`}>{game}</span>
       <span className="scratch-name">{name}</span>
       <span className="scratch-count">
-        {done}/{max} {done === max - 1 ? '· last one!' : 'runs'}
+        {done}/{max} {done === max - 1 ? '· last one!' : SEALS.has(done + 1) ? `· ${done + 1}th time!` : 'runs'}
       </span>
     </>
   )

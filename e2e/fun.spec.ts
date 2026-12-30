@@ -140,3 +140,30 @@ test('shows a finish estimate and a run from this day, without storing anything'
   await expect(device.page.getByLabel('Level reached')).toHaveValue('10')
   expect(await device.stored()).toEqual(data)
 })
+
+for (const [nth, metal] of [[5, 'bronze'], [10, 'silver'], [15, 'gold']] as const) {
+  test(`the ${nth}th run with a character gets a ${metal} seal`, async ({ device }) => {
+    // Only the end of Ann's Axel row is open; she has used him nth - 1 times.
+    const open = CHARACTER_IDS.slice(nth - 1).map((b) => `sor4-axel|${b}`)
+    await device.start(seed(allBut(...open)), 'coop')
+    await device.click('Roll')
+    const cards = device.page.locator('.scratch-card')
+    await expect(device.page.locator('.scratch-seal')).toHaveCount(1) // Bob's card is his last run, not a seal
+    await expect(cards.nth(0)).toHaveClass(new RegExp(metal))
+    await expect(cards.nth(1)).toHaveClass(/rainbow/)
+    await cards.nth(0).locator('canvas').click({ position: { x: 34, y: 34 } }) // the seal must not block scratching
+    await expect(cards.nth(0)).toHaveClass(/revealed/)
+    await expect(device.page.locator('.scratch-count').first()).toHaveText(`${nth - 1}/21 · ${nth}th time!`)
+  })
+}
+
+test('no seal either side of the 5th run', async ({ device }) => {
+  for (const nth of [4, 6]) {
+    await device.start(seed(allBut(...CHARACTER_IDS.slice(nth - 1).map((b) => `sor4-axel|${b}`))), 'settings')
+    await device.page.reload()
+    await device.open('coop')
+    await device.click('Roll')
+    await expect(device.page.locator('.scratch-count').first()).toHaveText(`${nth - 1}/21 runs`)
+    await expect(device.page.locator('.scratch-seal')).toHaveCount(0)
+  }
+})

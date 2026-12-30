@@ -211,6 +211,7 @@ export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun
                   accent="var(--pa)"
                   revealed={revealed.a}
                   cover={coverFor(aId, suggestion.a, doneA)}
+                  runNumber={doneA + 1}
                   record={recordFor(0, aId, suggestion.a)}
                   onReveal={() => setRevealed((r) => ({ ...r, a: true }))}
                 >
@@ -223,6 +224,7 @@ export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun
                   accent="var(--pb)"
                   revealed={revealed.b}
                   cover={coverFor(bId, suggestion.b, doneB)}
+                  runNumber={doneB + 1}
                   record={recordFor(1, bId, suggestion.b)}
                   locked={!revealed.a}
                   lockedHint={`${playerA.name} first`}
