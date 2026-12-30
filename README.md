@@ -4,6 +4,7 @@ A browser app for tracking Streets of Rage 4 Survival mode completion challenges
 
 - **Co-op**: a 21×21 matrix of every ordered character pairing (441 cells) for a chosen pair of players. Head-to-head win scoreboard, a randomiser that only picks unplayed pairings, scratch-card reveals, and a stats deck.
 - **Solo Deep**: a 21×4 matrix of character × Blitz/Star move combos per player (78 valid). SoR1 Axel, Blaze and Adam have no Alternate Blitz, so those cells are blocked.
+- **History**: every run in one searchable, sortable list. Click a run to edit it, including its date.
 - **Players**: 1–4 named profiles, each with a colour. Co-op matrices and stats are per ordered pairing; solo progress is per player.
 
 ## Data storage
@@ -32,7 +33,10 @@ npm run dev      # local dev server
 npm run lint
 npm run build    # outputs dist/
 npm run preview  # serve the build on :4173
+npm test         # browser tests (needs Google Chrome installed)
 ```
+
+The browser tests in `e2e/` use throwaway profiles and a fake Google Drive, so they never touch real data. The deploy only goes ahead if they pass.
 
 Pushing to `main` deploys to GitHub Pages via `.github/workflows/deploy.yml`. Set **Settings → Pages → Source** to "GitHub Actions" once.
 

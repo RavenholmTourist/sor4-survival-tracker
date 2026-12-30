@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { getCharacter } from '../characters'
-import { localTimestamp, normalizeTime } from '../lib/time'
+import { fromDateInput, localTimestamp, normalizeTime } from '../lib/time'
 import type { CoopRun, Player } from '../types'
 import { CharacterSelect } from './CharacterSelect'
 import { Modal } from './Modal'
 import { toScore, validateStats, validScore } from '../lib/validation'
-import { LevelTimeInputs } from './RunFields'
+import { DateInput, LevelTimeInputs } from './RunFields'
 
 /** Flat form state for a co-op run; player ids come from the viewed pairing. */
 export interface CoopDraft {
@@ -48,6 +48,7 @@ export function CoopRunForm({ runs, a, b, initial, saving, onSave, onDelete, onC
   const [stats, setStats] = useState({ level: String(initial.level ?? ''), time: initial.time ?? '' })
   const [scoreA, setScoreA] = useState(String(initial.scoreA ?? ''))
   const [scoreB, setScoreB] = useState(String(initial.scoreB ?? ''))
+  const [date, setDate] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const clash = runs.find(
@@ -60,13 +61,14 @@ export function CoopRunForm({ runs, a, b, initial, saving, onSave, onDelete, onC
       (!charA || !charB ? 'Pick both characters.' : null) ??
       (clash ? 'That pairing is already logged.' : null) ??
       validateStats(stats) ??
-      (!validScore(scoreA) || !validScore(scoreB) ? 'Scores must be whole numbers.' : null)
+      (!validScore(scoreA) || !validScore(scoreB) ? 'Scores must be whole numbers.' : null) ??
+      (date !== null && !fromDateInput(date) ? 'Enter a full date and time.' : null)
     if (problem) return setError(problem)
     try {
       await onSave(
         {
           id: initial.id ?? crypto.randomUUID(),
-          loggedAt: initial.loggedAt ?? localTimestamp(),
+          loggedAt: date !== null ? fromDateInput(date)! : (initial.loggedAt ?? localTimestamp()),
           players: [
             { playerId: a.id, char: charA, score: toScore(scoreA) },
             { playerId: b.id, char: charB, score: toScore(scoreB) },
@@ -107,6 +109,7 @@ export function CoopRunForm({ runs, a, b, initial, saving, onSave, onDelete, onC
           {b.name}&rsquo;s score
           <input inputMode="numeric" value={scoreB} onChange={(e) => setScoreB(e.target.value)} required />
         </label>
+        <DateInput loggedAt={initial.loggedAt} value={date} onChange={setDate} />
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions">
           {editing && onDelete && (

@@ -29,6 +29,18 @@ export function localTimestamp(d: Date = new Date()): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
+/** Stored timestamp -> `datetime-local` input value; empty if unreadable. */
+export function toDateInput(loggedAt: string): string {
+  const d = new Date(loggedAt)
+  return Number.isNaN(d.getTime()) ? '' : localTimestamp(d).slice(0, 16)
+}
+
+/** `datetime-local` input value -> stored timestamp; null if incomplete or invalid. */
+export function fromDateInput(value: string): string | null {
+  const d = new Date(value)
+  return !value || Number.isNaN(d.getTime()) ? null : localTimestamp(d)
+}
+
 export function formatNumber(n: number): string {
   return n.toLocaleString('en-GB')
 }

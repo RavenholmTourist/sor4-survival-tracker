@@ -125,6 +125,7 @@ Existing data to migrate: `data/coop-runs.json` (43 runs) + `data/solo-runs.json
 - `npm run lint`, `npm run build`, `npm run preview` (port 4173). Node 20 — this machine has no system Node; a portable copy lives at `/tmp/node-v20.19.0-win-x64` (re-download `node-v20.19.0-win-x64.zip` if gone; `export PATH=/tmp/node-v20.19.0-win-x64:$PATH`).
 - Deploy: `.github/workflows/deploy.yml` — lint + build + Pages on push to `main`.
 - GitHub Pages must be enabled once manually: repo **Settings → Pages → Source → GitHub Actions**.
+- `npm test` runs the Playwright suite in `e2e/` (installed Chrome, fake Google Drive, own build in `dist-e2e/` on port 4183). CI runs it before every deploy. Add a scenario there when fixing a bug or changing storage/sync; pinch zoom is not covered.
 - Prior project testing method: Playwright driving Chrome over CDP (`Input.dispatchTouchEvent` for pinch/swipe). Reuse for scratch-card and matrix-zoom verification — canvas scratch and pinch zoom are the fiddliest interactions and can't be verified in jsdom.
 - No unit test suite — lint + build + interactive smoke is the bar; match or exceed it.
 

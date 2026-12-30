@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CoopView } from './components/CoopView'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { HistoryView } from './components/HistoryView'
 import { Onboarding } from './components/Onboarding'
 import { SettingsView } from './components/SettingsView'
 import { SoloView } from './components/SoloView'
@@ -9,10 +10,11 @@ import { useDriveSync } from './lib/useDriveSync'
 import { useRunStore } from './lib/useRunStore'
 import type { CoopRun, SoloRun } from './types'
 
-type Tab = 'coop' | 'solo' | 'settings'
+type Tab = 'coop' | 'solo' | 'history' | 'settings'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'coop', label: 'Co-op' },
   { id: 'solo', label: 'Solo Deep' },
+  { id: 'history', label: 'History' },
   { id: 'settings', label: 'Settings' },
 ]
 
@@ -89,6 +91,7 @@ export default function App() {
         <ErrorBoundary key={tab}>
           {tab === 'coop' && <CoopView store={coop} players={players} />}
           {tab === 'solo' && <SoloView store={solo} players={players} />}
+          {tab === 'history' && <HistoryView coop={coop} solo={solo} players={players} />}
           {tab === 'settings' && <SettingsView playersStore={playersStore} coop={coop} solo={solo} driveSync={driveSync} />}
         </ErrorBoundary>
       </main>

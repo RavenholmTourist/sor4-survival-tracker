@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { getCharacter } from '../characters'
-import { localTimestamp, normalizeTime } from '../lib/time'
+import { fromDateInput, localTimestamp, normalizeTime } from '../lib/time'
 import type { MoveVariant, Player, SoloRun } from '../types'
 import { CharacterSelect } from './CharacterSelect'
 import { Modal } from './Modal'
 import { toScore, validateStats, validScore } from '../lib/validation'
-import { LevelTimeInputs } from './RunFields'
+import { DateInput, LevelTimeInputs } from './RunFields'
 
 interface Props {
   runs: SoloRun[] // already filtered to the viewed player
@@ -24,6 +24,7 @@ export function SoloRunForm({ runs, player, initial, saving, onSave, onDelete, o
   const [star, setStar] = useState<MoveVariant>(initial.star ?? 'default')
   const [stats, setStats] = useState({ level: String(initial.level ?? ''), time: initial.time ?? '' })
   const [score, setScore] = useState(String(initial.score ?? ''))
+  const [date, setDate] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const noAltBlitz = character !== '' && !getCharacter(character).hasAltBlitz
@@ -38,13 +39,14 @@ export function SoloRunForm({ runs, player, initial, saving, onSave, onDelete, o
       (!character ? 'Pick a character.' : null) ??
       (clash ? 'That combination is already logged.' : null) ??
       validateStats(stats) ??
-      (!validScore(score) ? 'Score must be a whole number.' : null)
+      (!validScore(score) ? 'Score must be a whole number.' : null) ??
+      (date !== null && !fromDateInput(date) ? 'Enter a full date and time.' : null)
     if (problem) return setError(problem)
     try {
       await onSave(
         {
           id: initial.id ?? crypto.randomUUID(),
-          loggedAt: initial.loggedAt ?? localTimestamp(),
+          loggedAt: date !== null ? fromDateInput(date)! : (initial.loggedAt ?? localTimestamp()),
           playerId: player.id,
           character,
           blitz: effectiveBlitz,
@@ -93,6 +95,7 @@ export function SoloRunForm({ runs, player, initial, saving, onSave, onDelete, o
           Total score
           <input inputMode="numeric" value={score} onChange={(e) => setScore(e.target.value)} required />
         </label>
+        <DateInput loggedAt={initial.loggedAt} value={date} onChange={setDate} />
         {error && <p className="form-error">{error}</p>}
         <div className="form-actions">
           {editing && onDelete && (
