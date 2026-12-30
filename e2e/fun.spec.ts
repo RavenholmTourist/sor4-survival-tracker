@@ -1,0 +1,142 @@
+import { CHARACTER_IDS, expect, extraRun, players, SEED, test, type Device } from './fixtures'
+import type { CoopRun } from '../src/types'
+
+/** A run between Ann (p1) and Bob (p2); `day` orders them. */
+const run = (a: string, b: string, scores: [number, number], day: number, level = 10): CoopRun => ({
+  id: `${a}|${b}|${day}`,
+  loggedAt: `2026-11-${String(day).padStart(2, '0')}T12:00:00`,
+  players: [{ playerId: 'p1', char: a, score: scores[0] }, { playerId: 'p2', char: b, score: scores[1] }],
+  level,
+  time: '00:20:00',
+})
+const seed = (coop: CoopRun[]) => ({ players, 'runs:coop': coop, 'runs:solo': [] })
+/** Every pairing except the given cells, so a roll can only pick one of those. */
+const allBut = (...open: string[]): CoopRun[] =>
+  CHARACTER_IDS.flatMap((a) => CHARACTER_IDS.map((b) => ({ ...extraRun(`${a}|${b}`, a), players: run(a, b, [5, 6], 1).players })))
+    .filter((r) => !open.includes(r.id))
+
+async function log(device: Device, a: string, b: string, scores: [number, number], level = 5) {
+  await device.click('+ Log run')
+  const form = device.page.getByRole('dialog')
+  await form.locator('select').nth(0).selectOption(a)
+  await form.locator('select').nth(1).selectOption(b)
+  await form.getByLabel('Level reached').fill(String(level))
+  await form.getByLabel('Time (').fill('10:00')
+  await form.getByLabel('score').nth(0).fill(String(scores[0]))
+  await form.getByLabel('score').nth(1).fill(String(scores[1]))
+  await device.click('Save run')
+  await expect(form).toBeHidden()
+}
+
+test('first roll shows new covers, then records and the rival line after both reveals', async ({ device }) => {
+  await device.page.addInitScript(() => (Math.random = () => 0.11)) // Cherry + Max
+  await device.start(seed([]), 'coop')
+  await device.click('Roll')
+  const cards = device.page.locator('.scratch-card')
+  const records = device.page.locator('.scratch-record')
+  await expect(device.page.locator('.scratch-card.new')).toHaveCount(2)
+  await expect(records).toHaveText(['', ''])
+  await cards.nth(0).locator('canvas').click()
+  await expect(records).toHaveText(['First time ever!', ''])
+  await expect(device.page.locator('.rival-line')).toHaveCount(0)
+  await cards.nth(1).locator('canvas').click()
+  await expect(device.page.locator('.rival-line')).toHaveText('Your first run together!')
+})
+
+test('new cover needs an unused character; records only count the selected pairing', async ({ device }) => {
+  // The only open cells are in Ann's Axel row, which she has only used with Cy.
+  const coop = allBut(...CHARACTER_IDS.map((b) => `sor1-axel|${b}`))
+  const withCy = extraRun('cy')
+  withCy.players[1].playerId = 'p3'
+  await device.start(seed(coop), 'coop')
+  await device.click('Roll')
+  await expect(device.page.locator('.scratch-card').first()).toHaveClass(/\bnew\b|mirror/)
+  await device.start(seed([...coop, withCy]), 'settings')
+  await device.page.reload()
+  await device.open('coop')
+  await device.click('Roll')
+  const cards = device.page.locator('.scratch-card')
+  await expect(cards.first()).not.toHaveClass(/\bnew\b/)
+  await cards.nth(0).locator('canvas').click()
+  await expect(device.page.locator('.scratch-record').first()).toHaveText('First time in this pairing')
+  await cards.nth(1).locator('canvas').click()
+  await expect(device.page.locator('.scratch-record').last()).toHaveText('Best 6 · Lvl 3 · 100% wins')
+  await expect(device.page.locator('.rival-line')).toContainText('Bob has won the last 420')
+})
+
+test('a mirror match gets its own cover on both cards', async ({ device }) => {
+  const open = ['sor4-max|sor4-max', 'sor4-max|sor4-axel', 'sor4-axel|sor4-max']
+  await device.page.addInitScript(() => (Math.random = () => 0.99)) // last open cell in matrix order
+  await device.start(seed(allBut(...open)), 'coop')
+  await device.click('Roll')
+  await expect(device.page.locator('.scratch-card.mirror')).toHaveCount(2)
+  for (const i of [0, 1]) await device.page.locator('.scratch-card canvas').nth(i).click()
+  await expect(device.page.locator('.rival-line')).toContainText('Mirror match!')
+})
+
+test('celebrates records, a broken streak and a milestone, but not an ordinary run or an edit', async ({ device }) => {
+  const chars = CHARACTER_IDS.slice(0, 8)
+  const coop = chars.map((b, i) => run('sor4-axel', b, i < 5 ? [900, 100] : [100, 900], i + 1))
+  await device.start(seed(coop), 'coop')
+  const cheer = device.page.locator('.cheer')
+
+  await log(device, 'sor4-blaze', 'sor4-axel', [50, 60])
+  await expect(cheer).toHaveCount(0)
+
+  await log(device, 'sor4-blaze', 'sor4-blaze', [5000, 60], 12)
+  await expect(cheer).toContainText('10runs logged!431 to go')
+  await expect(cheer).toContainText("Ann ends Bob's run of 4 wins")
+  await expect(cheer).toContainText('Level 12, up from 10')
+  await expect(cheer).toContainText('New co-op best for Ann!5,000 as SoR4 Blaze')
+  await expect(cheer).not.toContainText('best for Bob')
+  await device.click('Dismiss celebration')
+  await expect(cheer).toHaveCount(0)
+
+  await device.page.locator('.matrix .cell.played button').first().click()
+  await device.page.getByLabel('Level reached').fill('39')
+  await device.click('Save run')
+  await expect(device.page.getByRole('dialog')).toBeHidden()
+  await expect(cheer).toHaveCount(0)
+})
+
+test('finishing the matrix masters characters and completes the challenge', async ({ device }) => {
+  await device.start(seed(allBut('sor3-roo|sor4-axel')), 'coop')
+  const mastered = device.page.locator('.matrix th.mastered')
+  await expect(mastered).toHaveCount(40)
+  await log(device, 'sor3-roo', 'sor4-axel', [1, 2])
+  await expect(device.page.locator('.cheer')).toContainText('441Challenge complete!')
+  await expect(device.page.locator('.cheer')).toContainText('Ann mastered SoR3 Roo!')
+  await expect(device.page.locator('.cheer')).toContainText('Bob mastered SoR4 Axel!')
+  await expect(mastered).toHaveCount(42)
+})
+
+test('solo: mastering a character is celebrated and framed', async ({ device }) => {
+  const first = { ...SEED['runs:solo'][0], character: 'sor1-axel', blitz: 'default' as const, star: 'default' as const }
+  await device.start({ players, 'runs:coop': [], 'runs:solo': [first] }, 'solo')
+  await device.page.locator('.matrix tr', { has: device.page.locator('[title^="SoR1 Axel"]') }).locator('.cell.open button').click()
+  await device.page.getByLabel('Level reached').fill('40')
+  await device.page.getByLabel('Time (').fill('1:00:00')
+  await device.page.getByLabel('Total score').fill('600000')
+  await device.click('Save run')
+  const cheer = device.page.locator('.cheer')
+  await expect(cheer).toContainText('Ann mastered SoR1 Axel!All 2 solo runs done')
+  await expect(cheer).toContainText('New solo best!600,000')
+  await expect(device.page.locator('.matrix th.mastered')).toHaveCount(1)
+  await device.page.getByRole('tab', { name: 'Achievements' }).click()
+  await expect(device.page.locator('.achievements li', { hasText: 'Untouchable' })).toContainText('★ Done')
+  await expect(device.page.locator('.achievements li', { hasText: 'Hat-trick' })).toContainText('0 / 3')
+})
+
+test('shows a finish estimate and a run from this day, without storing anything', async ({ device }) => {
+  await device.page.clock.setFixedTime(new Date('2026-12-01T18:00:00'))
+  const coop = Array.from({ length: 9 }, (_, i) => run('sor4-axel', CHARACTER_IDS[i], [9, 8], i + 1, 10 + i))
+  const data = seed(coop)
+  await device.start(data, 'coop')
+  await expect(device.page.locator('.stat-sub').first()).toHaveText('2.1 runs a week lately · done around November 2030')
+  const memory = device.page.locator('.on-this-day')
+  await expect(memory).toContainText('1 month ago today')
+  await expect(memory).toContainText('reached level 10')
+  await memory.click()
+  await expect(device.page.getByLabel('Level reached')).toHaveValue('10')
+  expect(await device.stored()).toEqual(data)
+})

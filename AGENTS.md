@@ -95,6 +95,7 @@ Recreate the tracker in this repo, generalised from the hardcoded two-player ver
 - `usePlayers.ts` — `PlayersStore` (players/save/saveAll/remove/get), `MAX_PLAYERS = 4`, `PLAYER_COLORS` palette (first two = original Thomas/Craig colours), `UNKNOWN_PLAYER` fallback for dangling ids.
 - `portraits.tsx` — `PortraitsProvider` + `usePortraits()` context. Overrides stored as IDB blobs, served as object URLs. `Portrait` supports press-and-hold (400ms) to show a screen-centred enlarged preview until release. Lookup order: override → bundled `img/portraits/{id}.png` → duotone `img/portraits-duo/{id}.png` → `PortraitFallback` letter tile on img error.
 - `coop.ts` — `Side = 0|1` (0 = rows, 1 = cols), `pairKey`, `pairingKey`, `runPairing`, `total`, `winner → 0|1|'tie'`, `initial(name)` for dot letters.
+- `fun.ts` — card records, rival line, achievements, celebrations, mastery, pace and on-this-day. All derived from runs at render/save time; never store any of it.
 - `time.ts` — `parseTime` requires two-digit `mm:ss` or `h:mm:ss`. `1:2` is REJECTED — was a real bug, do not loosen. `formatTime` renders `00:12:34`.
 - localStorage only for UI prefs: `sor4.pairing`, `sor4.solo-player`.
 

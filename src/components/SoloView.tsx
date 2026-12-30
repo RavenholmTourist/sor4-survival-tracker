@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { CHARACTERS, getCharacter, isGameBoundary } from '../characters'
 import type { RunStore } from '../lib/useRunStore'
 import { formatNumber, levelColor, pickRandom, sumTimes } from '../lib/time'
-import type { MoveVariant, Player, SoloRun } from '../types'
+import type { CoopRun, MoveVariant, Player, SoloRun } from '../types'
+import { onThisDay, paceText, recordText, soloCheers, soloCounts, soloMastered, soloMax, type Cheer } from '../lib/fun'
+import { Celebration } from './Celebration'
 import { MatrixFrame } from './MatrixFrame'
 import { Portrait } from './Portrait'
 import { SoloStats } from './SoloStats'
@@ -32,12 +34,14 @@ const VALID = CHARACTERS.flatMap((ch) =>
 
 const SOLO_PLAYER_KEY = 'sor4.solo-player'
 
-export function SoloView({ store, players }: { store: RunStore<SoloRun>; players: Player[] }) {
+export function SoloView({ store, coopRuns, players }: { store: RunStore<SoloRun>; coopRuns: CoopRun[]; players: Player[] }) {
   const { runs, saving, mutate } = store
   const [form, setForm] = useState<Partial<SoloRun> | null>(null)
   const [suggestion, setSuggestion] = useState<({ character: string } & Combo) | null>(null)
   const [revealed, setRevealed] = useState({ character: false, combo: false })
   const [rollId, setRollId] = useState(0)
+  const [cheers, setCheers] = useState<Cheer[] | null>(null)
+  const endCheers = useCallback(() => setCheers(null), [])
   const [playerId, setPlayerIdState] = useState<string>(() => localStorage.getItem(SOLO_PLAYER_KEY) ?? '')
   const fullyRevealed = revealed.character && revealed.combo
 
@@ -63,9 +67,12 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
   const allDone = VALID.every((v) => byKey.has(key(v.character, v)))
 
   // SoR1 characters have fewer move combos, so the maximum depends on the character.
-  const rolledCombos = VALID.filter((v) => v.character === suggestion?.character)
-  const charMax = rolledCombos.length
-  const charDone = rolledCombos.filter((v) => byKey.has(key(v.character, v))).length
+  const charMax = suggestion ? soloMax(suggestion.character) : 0
+  const counts = useMemo(() => soloCounts(playerRuns), [playerRuns])
+  const mastered = useMemo(() => soloMastered(counts), [counts])
+  const charDone = (suggestion && counts.get(suggestion.character)) ?? 0
+  const memory = useMemo(() => onThisDay(playerRuns), [playerRuns])
+  const pace = useMemo(() => paceText(playerRuns, byKey.size, VALID.length), [playerRuns, byKey])
 
   function roll() {
     setSuggestion(pickRandom(VALID.filter((v) => !byKey.has(key(v.character, v)))))
@@ -74,8 +81,10 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
   }
 
   async function save(run: SoloRun, isNew: boolean) {
+    const found = isNew && player ? soloCheers(run, coopRuns, runs, player.name) : []
     await mutate((all) => (isNew ? [...all, run] : all.map((r) => (r.id === run.id ? run : r))))
     if (suggestion && key(suggestion.character, suggestion) === key(run.character, run)) setSuggestion(null)
+    if (found.length) setCheers(found)
   }
 
   async function remove(id: string) {
@@ -108,13 +117,23 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
         <span className="muted pairing-note">solo progress is tracked per player</span>
       </div>
 
+      {memory && (
+        <button className="on-this-day" onClick={() => setForm(memory.run)}>
+          <strong>{memory.ago}</strong>
+          <span>
+            {player.name} reached level {memory.run.level} as {getCharacter(memory.run.character).label}
+          </span>
+        </button>
+      )}
+
       <div className="dashboard">
         <div className="stat-stack">
-          <StatCard label="Progress" value={<Progress done={byKey.size} total={VALID.length} />} />
+          <StatCard label="Progress" value={<Progress done={byKey.size} total={VALID.length} />} sub={pace} />
           <div className="stat-row tight">
             <StatCard label="Time played" value={sumTimes(playerRuns.map((r) => r.time))} />
             <StatCard label="Highest level" value={playerRuns.length ? Math.max(...playerRuns.map((r) => r.level)) : '-'} />
             <StatCard label="Best score" value={best[0] ? formatNumber(best[0].score) : '-'} />
+            <StatCard label="Mastered" value={`${mastered.size} / ${CHARACTERS.length}`} />
           </div>
         </div>
         <div className="randomizer">
@@ -134,7 +153,8 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
                   title="Character"
                   accent="var(--yellow)"
                   revealed={revealed.character}
-                  rainbow={charDone === charMax - 1}
+                  cover={charDone === charMax - 1 ? 'rainbow' : charDone ? 'foil' : 'new'}
+                  record={recordText(playerRuns.filter((r) => r.character === suggestion.character)) ?? 'First solo run with them!'}
                   onReveal={() => setRevealed((r) => ({ ...r, character: true }))}
                 >
                   <CharacterFace {...getCharacter(suggestion.character)} done={charDone} max={charMax} />
@@ -146,6 +166,7 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
                   revealed={revealed.combo}
                   locked={!revealed.character}
                   lockedHint="Character first"
+                  record=""
                   onReveal={() => setRevealed((r) => ({ ...r, combo: true }))}
                 >
                   <span className={`chip big ${suggestion.blitz}`}>{cap(suggestion.blitz)} Blitz</span>
@@ -195,7 +216,10 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
           <tbody>
             {CHARACTERS.map((ch, ri) => (
               <tr key={ch.id} className={isGameBoundary(ri) ? 'boundary' : ''}>
-                <th className="row-head">
+                <th
+                  className={`row-head ${mastered.has(ch.id) ? 'mastered' : ''}`}
+                  title={mastered.has(ch.id) ? `Mastered by ${player.name}` : undefined}
+                >
                   <Portrait id={ch.id} size={41} showName />
                 </th>
                 {COMBOS.map((c) => {
@@ -237,7 +261,9 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
         </table>
       </MatrixFrame>
 
-      <SoloStats runs={playerRuns} onOpen={setForm} />
+      <SoloStats runs={playerRuns} allCoop={coopRuns} allSolo={runs} player={player} onOpen={setForm} />
+
+      {cheers && <Celebration cheers={cheers} onDone={endCheers} />}
 
       {form && (
         <SoloRunForm

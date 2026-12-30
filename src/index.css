@@ -299,6 +299,32 @@ main { padding: 1.5rem 2rem 3rem; max-width: 1900px; margin: 0 auto; }
   .scratch-card, .scratch-card * { animation-duration: .01s !important; animation-iteration-count: 1 !important; }
 }
 
+/* Card records, celebrations, mastery, achievements */
+.scratch-record { text-wrap: balance; width: 170px; min-height: 2.4em; text-align: center; font-size: .78rem; line-height: 1.2; color: var(--muted); }
+.rival-line { text-wrap: balance; text-align: center; margin: 0; font-weight: 700; color: var(--yellow); }
+.on-this-day { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font: inherit; text-align: left; color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-left: 4px solid var(--yellow); border-radius: 8px; padding: .6rem 1rem; cursor: pointer; }
+.on-this-day:hover { border-color: var(--yellow); }
+.on-this-day strong { color: var(--yellow); }
+.matrix th.mastered { box-shadow: inset 0 0 0 2px #ffcc00, inset 0 0 14px rgba(255,204,0,.55); }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 250; }
+.cheer {
+  position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 251; width: min(440px, calc(100vw - 2rem));
+  display: flex; flex-direction: column; gap: .6rem; padding: 1rem 2.5rem; text-align: center;
+  background: var(--bg-2); border: 2px solid var(--yellow); border-radius: 14px; box-shadow: 0 0 34px rgba(255,204,0,.45); animation: cheer-in .4s ease-out;
+}
+.cheer .icon-btn { position: absolute; top: .4rem; right: .5rem; }
+.cheer-item { display: flex; flex-direction: column; font-size: .88rem; }
+.cheer-item strong { font-family: 'Bebas Neue', Impact, sans-serif; font-weight: 400; font-size: 1.5rem; line-height: 1.1; letter-spacing: .04em; color: var(--yellow); }
+.cheer-big { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 5rem; line-height: .9; text-shadow: 3px 3px 0 var(--red); }
+@keyframes cheer-in { from { opacity: 0; transform: translate(-50%, 40px); } }
+@media (prefers-reduced-motion: reduce) { .cheer { animation: none; } }
+.achievements { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .6rem; }
+.achievements li { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; padding: .7rem .8rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-3); }
+.achievements li:not(.unlocked) { opacity: .65; }
+.achievements li.unlocked { border-color: var(--yellow); }
+.achievements strong { font-size: .95rem; }
+.achievement-player { display: flex; justify-content: space-between; gap: .5rem; }
+
 /* Matrix full screen */
 .matrix-frame { display: flex; flex-direction: column; gap: 1rem; }
 .matrix-zoom { width: max-content; min-width: 100%; }

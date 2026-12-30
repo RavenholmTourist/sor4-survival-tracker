@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { CHARACTERS, GAMES, getCharacter, type Game } from '../characters'
-import { initial as playerInitial, total, winner, type Side, type Winner } from '../lib/coop'
+import { initial as playerInitial, streaks, total, winner, type Side, type Winner } from '../lib/coop'
 import { formatNumber, formatTime, levelColor, parseTime } from '../lib/time'
-import type { CoopRun, Player } from '../types'
+import type { CoopRun, Player, SoloRun } from '../types'
+import { AchievementGrid } from './AchievementGrid'
 import { Portrait } from './Portrait'
 import { SegmentedControl } from './Stats'
 import type { ReactNode } from 'react'
@@ -18,6 +19,9 @@ type Who = 'all' | Side
 
 interface Props {
   runs: CoopRun[]
+  /** Every run in every pairing and mode, for achievements. */
+  allCoop: CoopRun[]
+  allSolo: SoloRun[]
   a: Player
   b: Player
   onOpen: (r: CoopRun) => void
@@ -55,19 +59,7 @@ function WinTag({ w, pair }: { w: Winner; pair: [Player, Player] }) {
   )
 }
 
-function streaks(runs: CoopRun[]) {
-  const ordered = [...runs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
-  const longest: [number, number] = [0, 0]
-  let cur: { who: Winner; n: number } = { who: 'tie', n: 0 }
-  for (const r of ordered) {
-    const w = winner(r)
-    cur = w === cur.who ? { who: w, n: cur.n + 1 } : { who: w, n: 1 }
-    if (w !== 'tie') longest[w] = Math.max(longest[w], cur.n)
-  }
-  return { longest, current: cur }
-}
-
-export function CoopStats({ runs, a, b, onOpen }: Props) {
+export function CoopStats({ runs, allCoop, allSolo, a, b, onOpen }: Props) {
   const [who, setWho] = useState<Who>('all')
   const panels = useMemo<StatPanel[]>(() => {
     const pair: [Player, Player] = [a, b]
@@ -391,6 +383,11 @@ export function CoopStats({ runs, a, b, onOpen }: Props) {
         ),
       },
       {
+        id: 'achievements',
+        label: 'Achievements',
+        render: () => <AchievementGrid players={pair} coop={allCoop} solo={allSolo} />,
+      },
+      {
         id: 'recent',
         label: 'Recent runs',
         render: () => (
@@ -408,7 +405,7 @@ export function CoopStats({ runs, a, b, onOpen }: Props) {
         ),
       },
     ]
-  }, [runs, onOpen, who, a, b])
+  }, [runs, allCoop, allSolo, onOpen, who, a, b])
 
   return <StatsDeck panels={panels} />
 }

@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { GAMES, getCharacter } from '../characters'
 import { formatNumber, formatTime, parseTime } from '../lib/time'
-import type { MoveVariant, SoloRun } from '../types'
+import type { CoopRun, MoveVariant, Player, SoloRun } from '../types'
+import { AchievementGrid } from './AchievementGrid'
 import { Portrait } from './Portrait'
 import { StatsDeck, type StatPanel } from './StatsDeck'
 
@@ -26,7 +27,16 @@ function RunRow({ r, onOpen, right }: { r: SoloRun; onOpen: (r: SoloRun) => void
   )
 }
 
-export function SoloStats({ runs, onOpen }: { runs: SoloRun[]; onOpen: (r: SoloRun) => void }) {
+interface Props {
+  runs: SoloRun[]
+  /** Every run in every mode, for achievements. */
+  allCoop: CoopRun[]
+  allSolo: SoloRun[]
+  player: Player
+  onOpen: (r: SoloRun) => void
+}
+
+export function SoloStats({ runs, allCoop, allSolo, player, onOpen }: Props) {
   const panels = useMemo<StatPanel[]>(() => {
     if (!runs.length) return []
     const byScore = [...runs].sort((a, b) => b.score - a.score)
@@ -121,6 +131,11 @@ export function SoloStats({ runs, onOpen }: { runs: SoloRun[]; onOpen: (r: SoloR
         ),
       },
       {
+        id: 'achievements',
+        label: 'Achievements',
+        render: () => <AchievementGrid players={[player]} coop={allCoop} solo={allSolo} />,
+      },
+      {
         id: 'recent',
         label: 'Recent runs',
         render: () => (
@@ -137,7 +152,7 @@ export function SoloStats({ runs, onOpen }: { runs: SoloRun[]; onOpen: (r: SoloR
         ),
       },
     ]
-  }, [runs, onOpen])
+  }, [runs, allCoop, allSolo, player, onOpen])
 
   return <StatsDeck panels={panels} />
 }

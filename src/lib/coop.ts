@@ -16,3 +16,16 @@ export const winner = (r: CoopRun): Winner =>
   r.players[0].score > r.players[1].score ? 0 : r.players[1].score > r.players[0].score ? 1 : 'tie'
 export const pairLabel = (a: string, b: string) => `${getCharacter(a).label} + ${getCharacter(b).label}`
 export const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase()
+
+/** Longest win streak per side, and the current one, in date order. */
+export function streaks(runs: CoopRun[]) {
+  const ordered = [...runs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
+  const longest: [number, number] = [0, 0]
+  let cur: { who: Winner; n: number } = { who: 'tie', n: 0 }
+  for (const r of ordered) {
+    const w = winner(r)
+    cur = w === cur.who ? { who: w, n: cur.n + 1 } : { who: w, n: 1 }
+    if (w !== 'tie') longest[w] = Math.max(longest[w], cur.n)
+  }
+  return { longest, current: cur }
+}

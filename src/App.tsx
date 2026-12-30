@@ -89,8 +89,8 @@ export default function App() {
       )}
       <main>
         <ErrorBoundary key={tab}>
-          {tab === 'coop' && <CoopView store={coop} players={players} />}
-          {tab === 'solo' && <SoloView store={solo} players={players} />}
+          {tab === 'coop' && <CoopView store={coop} soloRuns={solo.runs} players={players} />}
+          {tab === 'solo' && <SoloView store={solo} coopRuns={coop.runs} players={players} />}
           {tab === 'history' && <HistoryView coop={coop} solo={solo} players={players} />}
           {tab === 'settings' && <SettingsView playersStore={playersStore} coop={coop} solo={solo} driveSync={driveSync} />}
         </ErrorBoundary>

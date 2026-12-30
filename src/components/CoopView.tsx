@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { CHARACTERS, getCharacter, isGameBoundary } from '../characters'
 import type { RunStore } from '../lib/useRunStore'
 import { formatNumber, levelColor, pickRandom, sumTimes } from '../lib/time'
-import type { CoopRun, Player } from '../types'
-import { initial as playerInitial, pairKey, pairLabel, pairingKey, runPairing, total, winner } from '../lib/coop'
+import type { CoopRun, Player, SoloRun } from '../types'
+import { coopCheers, coopCounts, coopMastered, onThisDay, paceText, recordText, rivalLine, type Cheer } from '../lib/fun'
+import { initial as playerInitial, pairKey, pairLabel, pairingKey, runPairing, total, winner, type Side } from '../lib/coop'
+import { Celebration } from './Celebration'
 import { CoopStats } from './CoopStats'
 import { MatrixFrame } from './MatrixFrame'
 import { CoopRunForm, coopDraftOf, type CoopDraft } from './CoopRunForm'
 import { Portrait } from './Portrait'
-import { CharacterFace, ScratchCard } from './ScratchCard'
+import { CharacterFace, ScratchCard, type Cover } from './ScratchCard'
 import { Progress, SegmentedControl, StatCard } from './Stats'
 
 type CellMode = 'level' | 'score' | 'time'
@@ -26,7 +28,7 @@ function loadPairing(): [string, string] | null {
   }
 }
 
-export function CoopView({ store, players }: { store: RunStore<CoopRun>; players: Player[] }) {
+export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun>; soloRuns: SoloRun[]; players: Player[] }) {
   const { runs, saving, mutate } = store
   const [mode, setMode] = useState<CellMode>('level')
   const [form, setForm] = useState<CoopDraft | null>(null)
@@ -34,6 +36,8 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
   const [hover, setHover] = useState<{ a: string; b: string } | null>(null)
   const [revealed, setRevealed] = useState({ a: false, b: false })
   const [rollId, setRollId] = useState(0)
+  const [cheers, setCheers] = useState<Cheer[] | null>(null)
+  const endCheers = useCallback(() => setCheers(null), [])
   const [pairIds, setPairIds] = useState<[string, string]>(() => loadPairing() ?? ['', ''])
   const fullyRevealed = revealed.a && revealed.b
 
@@ -80,10 +84,27 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
 
   // Each character can be played once against every character the other player can pick.
   const charMax = CHARACTERS.length
-  const rolledRuns = (side: 0 | 1, char: string) =>
-    [...byPair.values()].filter((r) => r.players[side].char === char).length
-  const doneA = suggestion ? rolledRuns(0, suggestion.a) : 0
-  const doneB = suggestion ? rolledRuns(1, suggestion.b) : 0
+  const counts = useMemo(() => [coopCounts(pairRuns, 0), coopCounts(pairRuns, 1)], [pairRuns])
+  const mastered = useMemo(() => counts.map(coopMastered), [counts])
+  const doneA = (suggestion && counts[0].get(suggestion.a)) ?? 0
+  const doneB = (suggestion && counts[1].get(suggestion.b)) ?? 0
+  const memory = useMemo(() => onThisDay(pairRuns), [pairRuns])
+  const pace = useMemo(() => paceText(pairRuns, byPair.size, CHARACTERS.length ** 2), [pairRuns, byPair])
+
+  /** Has this player used the character in any co-op pairing? */
+  const everUsed = (playerId: string, char: string) =>
+    runs.some((r) => r.players.some((p) => p.playerId === playerId && p.char === char))
+  function coverFor(playerId: string, char: string, done: number): Cover {
+    if (done === charMax - 1) return 'rainbow'
+    if (suggestion?.a === suggestion?.b) return 'mirror'
+    return everUsed(playerId, char) ? 'foil' : 'new'
+  }
+  function recordFor(side: Side, playerId: string, char: string): string {
+    const entries = pairRuns
+      .filter((r) => r.players[side].char === char)
+      .map((r) => ({ score: r.players[side].score, level: r.level, won: winner(r) === side }))
+    return recordText(entries) ?? (everUsed(playerId, char) ? 'First time in this pairing' : 'First time ever!')
+  }
 
   function roll() {
     const open = CHARACTERS.flatMap((t) =>
@@ -95,9 +116,11 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
   }
 
   async function save(run: CoopRun, isNew: boolean) {
+    const found = isNew && playerA && playerB ? coopCheers(run, runs, soloRuns, [playerA.name, playerB.name]) : []
     await mutate((all) => (isNew ? [...all, run] : all.map((r) => (r.id === run.id ? run : r))))
     if (suggestion && suggestion.a === run.players[0].char && suggestion.b === run.players[1].char)
       setSuggestion(null)
+    if (found.length) setCheers(found)
   }
 
   async function remove(id: string) {
@@ -145,6 +168,16 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
         <span className="muted pairing-note">runs, matrix &amp; stats are tracked per pairing</span>
       </div>
 
+      {memory && (
+        <button className="on-this-day" onClick={() => setForm(coopDraftOf(memory.run))}>
+          <strong>{memory.ago}</strong>
+          <span>
+            {playerA.name} ({getCharacter(memory.run.players[0].char).label}) and {playerB.name} (
+            {getCharacter(memory.run.players[1].char).label}) reached level {memory.run.level}
+          </span>
+        </button>
+      )}
+
       <div className="dashboard">
         <div className="scoreboard">
           <div className={`score-side a ${wins.a > wins.b ? 'leading' : ''}`}>
@@ -177,7 +210,8 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
                   title={playerA.name}
                   accent="var(--pa)"
                   revealed={revealed.a}
-                  rainbow={doneA === charMax - 1}
+                  cover={coverFor(aId, suggestion.a, doneA)}
+                  record={recordFor(0, aId, suggestion.a)}
                   onReveal={() => setRevealed((r) => ({ ...r, a: true }))}
                 >
                   <CharacterFace {...getCharacter(suggestion.a)} done={doneA} max={charMax} />
@@ -188,7 +222,8 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
                   title={playerB.name}
                   accent="var(--pb)"
                   revealed={revealed.b}
-                  rainbow={doneB === charMax - 1}
+                  cover={coverFor(bId, suggestion.b, doneB)}
+                  record={recordFor(1, bId, suggestion.b)}
                   locked={!revealed.a}
                   lockedHint={`${playerA.name} first`}
                   onReveal={() => setRevealed((r) => ({ ...r, b: true }))}
@@ -196,6 +231,9 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
                   <CharacterFace {...getCharacter(suggestion.b)} done={doneB} max={charMax} />
                 </ScratchCard>
               </div>
+              {fullyRevealed && (
+                <p className="rival-line">{rivalLine(pairRuns, [playerA.name, playerB.name], suggestion.a, suggestion.b)}</p>
+              )}
               {fullyRevealed ? (
                 <button className="btn" onClick={() => setForm({ charA: suggestion.a, charB: suggestion.b })}>
                   Log this run
@@ -213,7 +251,16 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
       </div>
 
       <div className="stat-row">
-        <StatCard label="Progress" value={<Progress done={byPair.size} total={CHARACTERS.length ** 2} />} />
+        <StatCard label="Progress" value={<Progress done={byPair.size} total={CHARACTERS.length ** 2} />} sub={pace} />
+        <StatCard
+          label="Characters mastered"
+          value={
+            <>
+              <span className="pa-text">{mastered[0].size}</span> · <span className="pb-text">{mastered[1].size}</span>
+            </>
+          }
+          sub={`of ${CHARACTERS.length} each · all ${charMax} runs done`}
+        />
         <StatCard label="Time played" value={sumTimes(pairRuns.map((r) => r.time))} />
         <StatCard
           label="Highest level"
@@ -253,7 +300,8 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
               {CHARACTERS.map((c, ci) => (
                 <th
                   key={c.id}
-                  className={`col-head ${isGameBoundary(ci) ? 'boundary' : ''} ${hover?.b === c.id ? 'hl' : ''}`}
+                  className={`col-head ${isGameBoundary(ci) ? 'boundary' : ''} ${hover?.b === c.id ? 'hl' : ''} ${mastered[1].has(c.id) ? 'mastered' : ''}`}
+                  title={mastered[1].has(c.id) ? `Mastered by ${playerB.name}` : undefined}
                 >
                   <Portrait id={c.id} size={41} />
                   <span className="col-label">
@@ -267,7 +315,10 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
           <tbody>
             {CHARACTERS.map((t, ri) => (
               <tr key={t.id} className={isGameBoundary(ri) ? 'boundary' : ''}>
-                <th className={`row-head ${hover?.a === t.id ? 'hl' : ''}`}>
+                <th
+                  className={`row-head ${hover?.a === t.id ? 'hl' : ''} ${mastered[0].has(t.id) ? 'mastered' : ''}`}
+                  title={mastered[0].has(t.id) ? `Mastered by ${playerA.name}` : undefined}
+                >
                   <Portrait id={t.id} size={36} showName />
                 </th>
                 {CHARACTERS.map((c, ci) => {
@@ -319,7 +370,9 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
         </table>
       </MatrixFrame>
 
-      <CoopStats runs={pairRuns} a={playerA} b={playerB} onOpen={(r) => setForm(coopDraftOf(r))} />
+      <CoopStats runs={pairRuns} allCoop={runs} allSolo={soloRuns} a={playerA} b={playerB} onOpen={(r) => setForm(coopDraftOf(r))} />
+
+      {cheers && <Celebration cheers={cheers} onDone={endCheers} />}
 
       {form && (
         <CoopRunForm

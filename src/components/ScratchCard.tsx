@@ -1,14 +1,24 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Portrait } from './Portrait'
 
+/** Rainbow = last run left for the character, mirror = same character on both cards, new = never played. */
+export type Cover = 'foil' | 'rainbow' | 'mirror' | 'new'
+const COVER_LABEL: Record<Cover, string> = {
+  foil: '',
+  rainbow: ' (last run with this character)',
+  mirror: ' (mirror match)',
+  new: ' (new character)',
+}
+
 interface Props {
   title: string
   accent: string
   revealed: boolean
   locked?: boolean
   lockedHint?: string
-  /** Rainbow cover: this is the last run left for the hidden character. */
-  rainbow?: boolean
+  cover?: Cover
+  /** Shown under the card once it is revealed. */
+  record?: string
   onReveal: () => void
   children: ReactNode
 }
@@ -33,15 +43,32 @@ function getFoil(): HTMLImageElement | null {
   return null
 }
 
-function paintCover(canvas: HTMLCanvasElement, accent: string, rainbow: boolean) {
+function paintCover(canvas: HTMLCanvasElement, accent: string, cover: Cover) {
+  const rainbow = cover === 'rainbow'
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const { width: w, height: h } = canvas
   ctx.globalCompositeOperation = 'source-over'
-  const foil = rainbow ? null : getFoil()
+  const foil = cover === 'foil' ? getFoil() : null
   if (rainbow) {
     const g = ctx.createLinearGradient(0, 0, w, h)
     for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, `hsl(${i * 30}, 100%, ${i % 2 ? 68 : 58}%)`)
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+  } else if (cover === 'new') {
+    ctx.fillStyle = '#e2231a'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#ff7a1a'
+    for (let i = 0; i < 12; i++) {
+      const angle = (i * Math.PI) / 6
+      ctx.beginPath()
+      ctx.moveTo(w / 2, h * 0.44)
+      ctx.arc(w / 2, h * 0.44, h, angle, angle + Math.PI / 12)
+      ctx.fill()
+    }
+  } else if (cover === 'mirror') {
+    const g = ctx.createLinearGradient(0, 0, w, h)
+    ;['#4b6b8a', '#dff4ff', '#7fa6c4', '#f7fdff', '#6b8fae', '#cfeaf8', '#456480'].forEach((c, i) => g.addColorStop(i / 6, c))
     ctx.fillStyle = g
     ctx.fillRect(0, 0, w, h)
   } else if (foil) {
@@ -75,10 +102,21 @@ function paintCover(canvas: HTMLCanvasElement, accent: string, rainbow: boolean)
   ctx.strokeRect(w * 0.06, h * 0.05, w * 0.88, h * 0.9)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = rainbow ? '#ffffff' : accent
-  ctx.font = `${Math.round(h * 0.42)}px 'Bebas Neue', Impact, sans-serif`
-  ctx.fillText('?', w / 2, h * 0.44)
-  ctx.fillStyle = '#2a2a38'
+  ctx.fillStyle = rainbow || cover === 'new' ? '#ffffff' : accent
+  ctx.font = `${Math.round(h * (cover === 'new' ? 0.3 : 0.42))}px 'Bebas Neue', Impact, sans-serif`
+  if (cover === 'mirror') {
+    ctx.fillText('?', w * 0.68, h * 0.44)
+    ctx.save()
+    ctx.scale(-1, 1)
+    ctx.fillText('?', -w * 0.32, h * 0.44)
+    ctx.restore()
+  } else ctx.fillText(cover === 'new' ? 'NEW!' : '?', w / 2, h * 0.44)
+  if (cover === 'mirror') {
+    ctx.fillStyle = '#16324a'
+    ctx.font = `${Math.round(h * 0.085)}px 'Bebas Neue', Impact, sans-serif`
+    ctx.fillText('MIRROR MATCH', w / 2, h * 0.14)
+  }
+  ctx.fillStyle = cover === 'new' ? '#ffffff' : '#2a2a38'
   ctx.font = `${Math.round(h * 0.085)}px 'Bebas Neue', Impact, sans-serif`
   ctx.fillText('SCRATCH OR TAP', w / 2, h * 0.8)
 }
@@ -96,7 +134,7 @@ function clearedFraction(canvas: HTMLCanvasElement) {
   return clear / total
 }
 
-export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainbow = false, onReveal, children }: Props) {
+export function ScratchCard({ title, accent, revealed, locked, lockedHint, cover = 'foil', record, onReveal, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ x: number; y: number; moved: number; start: number; strokes: number } | null>(null)
 
@@ -108,7 +146,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainb
     canvas.height = Math.round(canvas.offsetHeight * dpr)
     const color = resolveColor(canvas, accent)
     const repaint = () => {
-      if (!drag.current) paintCover(canvas, color, rainbow)
+      if (!drag.current) paintCover(canvas, color, cover)
     }
     repaint()
     foilWaiters.add(repaint)
@@ -116,7 +154,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainb
     return () => {
       foilWaiters.delete(repaint)
     }
-  }, [accent, rainbow])
+  }, [accent, cover])
 
   const reveal = () => {
     if (revealed || locked) return
@@ -173,7 +211,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainb
     if (isTap || clearedFraction(e.currentTarget) >= CLEAR_THRESHOLD) reveal()
   }
 
-  const cls = ['scratch-card', revealed ? 'revealed' : '', locked ? 'locked' : '', rainbow ? 'rainbow' : ''].join(' ')
+  const cls = ['scratch-card', revealed ? 'revealed' : '', locked ? 'locked' : '', cover].join(' ')
   return (
     <div className="scratch-slot">
       <span className="scratch-title" style={{ color: accent }}>
@@ -187,7 +225,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainb
           ref={canvasRef}
           className="scratch-cover"
           role="button"
-          aria-label={locked ? lockedHint : `Reveal ${title}${rainbow ? ' (last run with this character)' : ''}`}
+          aria-label={locked ? lockedHint : `Reveal ${title}${COVER_LABEL[cover]}`}
           tabIndex={revealed || locked ? -1 : 0}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -198,6 +236,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainb
         {locked && <div className="scratch-lock">{lockedHint}</div>}
         <div className="scratch-flash" />
       </div>
+      {record !== undefined && <span className="scratch-record">{revealed ? record : ''}</span>}
     </div>
   )
 }
