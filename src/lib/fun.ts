@@ -30,6 +30,22 @@ export const coopMastered = (counts: Map<string, number>) =>
 export const soloMastered = (counts: Map<string, number>) =>
   new Set([...counts].filter(([char, n]) => n >= soloMax(char)).map(([char]) => char))
 
+/** Run counts with a character that earn a seal on the scratch card and a frame in the matrix. */
+export const SEALS = new Map([
+  [5, 'bronze'],
+  [10, 'silver'],
+  [15, 'gold'],
+])
+/** Class for a character's matrix header: the highest seal passed, or the mastery frame. */
+export function frameClass(count: number, max: number): string {
+  if (count >= max) return 'mastered'
+  const passed = [...SEALS].filter(([n]) => count >= n).pop()
+  return passed ? `framed ${passed[1]}` : ''
+}
+/** Tooltip for the same header, e.g. "Ann: 5/21 runs". */
+export const frameTitle = (name: string, count: number, max: number) =>
+  count >= max ? `Mastered by ${name} (${max}/${max} runs)` : `${name}: ${count}/${max} runs`
+
 // ---- Scratch cards ----
 
 export function recordText(entries: { score: number; level: number; won?: boolean }[]): string | null {

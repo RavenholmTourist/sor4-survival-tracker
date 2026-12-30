@@ -167,3 +167,25 @@ test('no seal either side of the 5th run', async ({ device }) => {
     await expect(device.page.locator('.scratch-seal')).toHaveCount(0)
   }
 })
+
+test('matrix headers are framed at 5, 10 and 15 runs, and mastered at 21', async ({ device }) => {
+  const rows: [string, number, RegExp][] = [
+    ['sor4-axel', 4, /^row-head\s*$/],
+    ['sor4-blaze', 5, /framed bronze/],
+    ['sor4-cherry', 9, /framed bronze/],
+    ['sor4-floyd', 10, /framed silver/],
+    ['sor4-adam', 14, /framed silver/],
+    ['sor4-estel', 15, /framed gold/],
+    ['sor4-max', 20, /framed gold/],
+    ['sor4-shiva', 21, /mastered/],
+  ]
+  await device.start(seed(rows.flatMap(([a, n]) => CHARACTER_IDS.slice(0, n).map((b) => run(a, b, [2, 1], 1)))), 'coop')
+  const heads = device.page.locator('.matrix tbody th')
+  for (const [i, [, n, cls]] of rows.entries()) {
+    await expect(heads.nth(i)).toHaveClass(cls)
+    await expect(heads.nth(i)).toHaveAttribute('title', new RegExp(`${n}/21 runs`))
+  }
+  // Bob's columns are counted separately: SoR4 Axel met all 8 of Ann's characters.
+  await expect(device.page.locator('.matrix thead th').nth(1)).toHaveClass(/framed bronze/)
+  await expect(device.page.locator('.matrix thead th').nth(1)).toHaveAttribute('title', 'Bob: 8/21 runs')
+})

@@ -3,7 +3,7 @@ import { CHARACTERS, getCharacter, isGameBoundary } from '../characters'
 import type { RunStore } from '../lib/useRunStore'
 import { formatNumber, levelColor, pickRandom, sumTimes } from '../lib/time'
 import type { CoopRun, Player, SoloRun } from '../types'
-import { coopCheers, coopCounts, coopMastered, onThisDay, paceText, recordText, rivalLine, type Cheer } from '../lib/fun'
+import { coopCheers, coopCounts, coopMastered, frameClass, frameTitle, onThisDay, paceText, recordText, rivalLine, type Cheer } from '../lib/fun'
 import { initial as playerInitial, pairKey, pairLabel, pairingKey, runPairing, total, winner, type Side } from '../lib/coop'
 import { Celebration } from './Celebration'
 import { CoopStats } from './CoopStats'
@@ -302,8 +302,8 @@ export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun
               {CHARACTERS.map((c, ci) => (
                 <th
                   key={c.id}
-                  className={`col-head ${isGameBoundary(ci) ? 'boundary' : ''} ${hover?.b === c.id ? 'hl' : ''} ${mastered[1].has(c.id) ? 'mastered' : ''}`}
-                  title={mastered[1].has(c.id) ? `Mastered by ${playerB.name}` : undefined}
+                  className={`col-head ${isGameBoundary(ci) ? 'boundary' : ''} ${hover?.b === c.id ? 'hl' : ''} ${frameClass(counts[1].get(c.id) ?? 0, charMax)}`}
+                  title={frameTitle(playerB.name, counts[1].get(c.id) ?? 0, charMax)}
                 >
                   <Portrait id={c.id} size={41} />
                   <span className="col-label">
@@ -318,8 +318,8 @@ export function CoopView({ store, soloRuns, players }: { store: RunStore<CoopRun
             {CHARACTERS.map((t, ri) => (
               <tr key={t.id} className={isGameBoundary(ri) ? 'boundary' : ''}>
                 <th
-                  className={`row-head ${hover?.a === t.id ? 'hl' : ''} ${mastered[0].has(t.id) ? 'mastered' : ''}`}
-                  title={mastered[0].has(t.id) ? `Mastered by ${playerA.name}` : undefined}
+                  className={`row-head ${hover?.a === t.id ? 'hl' : ''} ${frameClass(counts[0].get(t.id) ?? 0, charMax)}`}
+                  title={frameTitle(playerA.name, counts[0].get(t.id) ?? 0, charMax)}
                 >
                   <Portrait id={t.id} size={36} showName />
                 </th>

@@ -3,7 +3,7 @@ import { CHARACTERS, getCharacter, isGameBoundary } from '../characters'
 import type { RunStore } from '../lib/useRunStore'
 import { formatNumber, levelColor, pickRandom, sumTimes } from '../lib/time'
 import type { CoopRun, MoveVariant, Player, SoloRun } from '../types'
-import { onThisDay, paceText, recordText, soloCheers, soloCounts, soloMastered, soloMax, type Cheer } from '../lib/fun'
+import { frameClass, frameTitle, onThisDay, paceText, recordText, soloCheers, soloCounts, soloMastered, soloMax, type Cheer } from '../lib/fun'
 import { Celebration } from './Celebration'
 import { MatrixFrame } from './MatrixFrame'
 import { Portrait } from './Portrait'
@@ -217,8 +217,8 @@ export function SoloView({ store, coopRuns, players }: { store: RunStore<SoloRun
             {CHARACTERS.map((ch, ri) => (
               <tr key={ch.id} className={isGameBoundary(ri) ? 'boundary' : ''}>
                 <th
-                  className={`row-head ${mastered.has(ch.id) ? 'mastered' : ''}`}
-                  title={mastered.has(ch.id) ? `Mastered by ${player.name}` : undefined}
+                  className={`row-head ${frameClass(counts.get(ch.id) ?? 0, soloMax(ch.id))}`}
+                  title={frameTitle(player.name, counts.get(ch.id) ?? 0, soloMax(ch.id))}
                 >
                   <Portrait id={ch.id} size={41} showName />
                 </th>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { SEALS } from '../lib/fun'
 import { Portrait } from './Portrait'
 
 /** Rainbow = last run left for the character, mirror = same character on both cards, new = never played. */
@@ -10,12 +11,6 @@ const COVER_LABEL: Record<Cover, string> = {
   new: ' (new character)',
 }
 
-/** Run numbers with a character that earn a seal on the card. */
-const SEALS = new Map([
-  [5, 'bronze'],
-  [10, 'silver'],
-  [15, 'gold'],
-])
 const SEAL_EDGE = Array.from({ length: 48 }, (_, i) => {
   const r = i % 2 ? 43 : 49
   const angle = (i * Math.PI) / 24
