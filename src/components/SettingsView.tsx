@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { CHARACTERS } from '../characters'
 import { buildBackup, downloadJson, isLegacyCoopRun, isLegacySoloRun, parseBackup } from '../lib/backup'
-import { pairKey, runPairing } from '../lib/coop'
+import { coopCell, soloCell } from '../lib/coop'
 import { prepareGoogleDriveSignIn } from '../lib/googleDrive'
+import { updateLocalData, useSafetyCopies, type SafetyCopy } from '../lib/localData'
+import { EMPTY_DATA, type TrackerData } from '../lib/merge'
 import { usePortraits } from '../lib/portraits'
 import type { DriveSyncController } from '../lib/useDriveSync'
 import { MAX_PLAYERS, PLAYER_COLORS, type PlayersStore } from '../lib/usePlayers'
 import type { RunStore } from '../lib/useRunStore'
 import type { CoopRun, LegacyCoopRun, LegacySoloRun, Player, SoloRun, TrackerBackup } from '../types'
+import { CloudConflict } from './CloudConflict'
 import { CharacterSelect } from './CharacterSelect'
 import { Modal } from './Modal'
 import { PlayerFields, type PlayerDraft } from './PlayerFields'
@@ -26,9 +29,6 @@ type PendingImport =
   | { kind: 'legacy-coop'; runs: LegacyCoopRun[] }
   | { kind: 'legacy-solo'; runs: LegacySoloRun[] }
 
-const coopCell = (r: CoopRun) => `${runPairing(r)}|${pairKey(r.players[0].char, r.players[1].char)}`
-const soloCell = (r: SoloRun) => `${r.playerId}|${r.character}|${r.blitz}|${r.star}`
-
 /** Append incoming runs, skipping known ids and matrix cells that already hold a run. */
 function mergeRuns<T extends { id: string }>(existing: T[], incoming: T[], cellOf: (r: T) => string): T[] {
   const ids = new Set(existing.map((r) => r.id))
@@ -41,17 +41,6 @@ function mergeRuns<T extends { id: string }>(existing: T[], incoming: T[], cellO
     merged.push(r)
   }
   return merged
-}
-
-/** Merge into the latest stored runs; returns how many were added. */
-async function importRuns<T extends { id: string }>(store: RunStore<T>, incoming: T[], cellOf: (r: T) => string) {
-  let added = 0
-  await store.mutate((cur) => {
-    const merged = mergeRuns(cur, incoming, cellOf)
-    added = merged.length - cur.length
-    return merged
-  })
-  return added
 }
 
 const INVALID_RUNS = 'Nothing imported — this file contains runs with missing fields or unknown characters.'
@@ -69,7 +58,8 @@ function PlayerSelect({ players, value, onChange }: { players: Player[]; value: 
 }
 
 export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
-  const { players, save, saveAll, remove } = playersStore
+  const { players, save, remove } = playersStore
+  const { copies, clear: clearCopies } = useSafetyCopies()
   const { overrides, setOverride, removeOverride } = usePortraits()
   const [editing, setEditing] = useState<PlayerDraft & { id?: string } | null>(null)
   const [overrideChar, setOverrideChar] = useState('')
@@ -154,51 +144,53 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
     }
   }
 
+  const reloadAll = () => Promise.all([playersStore.reload(), coop.reload(), solo.reload()])
+
+  /** Add mapped legacy runs to the stored ones; returns a summary for the status line. */
+  async function importLegacy(coopIn: LegacyCoopRun[], soloIn: LegacySoloRun[], soloPlayer: string) {
+    const coopMapped: CoopRun[] = coopIn.map((r) => ({
+      id: r.id,
+      loggedAt: r.loggedAt,
+      players: [
+        { playerId: mapA, char: r.thomas, score: r.thomasScore },
+        { playerId: mapB, char: r.craig, score: r.craigScore },
+      ],
+      level: r.level,
+      time: r.time,
+    }))
+    const soloMapped: SoloRun[] = soloIn.map((r) => ({ ...r, playerId: soloPlayer }))
+    let added = 0
+    await updateLocalData(
+      (cur) => {
+        const next: TrackerData = {
+          players: cur.players,
+          coop: mergeRuns(cur.coop, coopMapped, coopCell),
+          solo: mergeRuns(cur.solo, soloMapped, soloCell),
+        }
+        added = next.coop.length + next.solo.length - cur.coop.length - cur.solo.length
+        return added ? next : null
+      },
+      { reason: 'importing legacy runs' },
+    )
+    const all = coopMapped.length + soloMapped.length
+    return `Imported ${added} of ${all} legacy runs (${all - added} already logged).`
+  }
+
   async function confirmImport() {
     if (!pending) return
     try {
       if (pending.kind === 'backup') {
-        const d = pending.data
-        await saveAll(d.players)
-        await coop.setAll(d.coop)
-        await solo.setAll(d.solo)
-        setStatus(`Restored ${d.players.length} players, ${d.coop.length} co-op runs, ${d.solo.length} solo runs.`)
-      } else if (pending.kind === 'legacy-bundle') {
-        if (pending.coop.length && mapA === mapB) return setStatus('Pick two different players for the co-op mapping.')
-        const coopMapped: CoopRun[] = pending.coop.map((r) => ({
-          id: r.id,
-          loggedAt: r.loggedAt,
-          players: [
-            { playerId: mapA, char: r.thomas, score: r.thomasScore },
-            { playerId: mapB, char: r.craig, score: r.craigScore },
-          ],
-          level: r.level,
-          time: r.time,
-        }))
-        const soloMapped: SoloRun[] = pending.solo.map((r) => ({ ...r, playerId: mapSolo }))
-        const c = await importRuns(coop, coopMapped, coopCell)
-        const s = await importRuns(solo, soloMapped, soloCell)
-        const skipped = coopMapped.length + soloMapped.length - c - s
-        setStatus(`Imported ${c} co-op and ${s} solo runs (${skipped} already logged).`)
-      } else if (pending.kind === 'legacy-coop') {
-        if (mapA === mapB) return setStatus('Pick two different players for the mapping.')
-        const mapped: CoopRun[] = pending.runs.map((r) => ({
-          id: r.id,
-          loggedAt: r.loggedAt,
-          players: [
-            { playerId: mapA, char: r.thomas, score: r.thomasScore },
-            { playerId: mapB, char: r.craig, score: r.craigScore },
-          ],
-          level: r.level,
-          time: r.time,
-        }))
-        const added = await importRuns(coop, mapped, coopCell)
-        setStatus(`Imported ${added} of ${pending.runs.length} legacy co-op runs (${pending.runs.length - added} already existed).`)
+        const { players: p, coop: c, solo: s } = pending.data
+        await updateLocalData(() => ({ players: p, coop: c, solo: s }), { reason: 'restoring a backup file' })
+        setStatus(`Restored ${p.length} players, ${c.length} co-op runs, ${s.length} solo runs.`)
+      } else if (pending.kind === 'legacy-solo') {
+        setStatus(await importLegacy([], pending.runs, mapA))
       } else {
-        const mapped: SoloRun[] = pending.runs.map((r) => ({ ...r, playerId: mapA }))
-        const added = await importRuns(solo, mapped, soloCell)
-        setStatus(`Imported ${added} of ${pending.runs.length} legacy solo runs (${pending.runs.length - added} already existed).`)
+        const coopIn = pending.kind === 'legacy-bundle' ? pending.coop : pending.runs
+        if (coopIn.length && mapA === mapB) return setStatus('Pick two different players for the co-op mapping.')
+        setStatus(await importLegacy(coopIn, pending.kind === 'legacy-bundle' ? pending.solo : [], mapSolo))
       }
+      await reloadAll()
       setPending(null)
     } catch (e) {
       setPending(null) // the status line sits behind the dialog
@@ -209,19 +201,30 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
   async function eraseAll() {
     if (
       !confirm(
-        'Erase ALL players and runs stored on this device? This cannot be undone. Any Google Drive backup is kept, and Drive will be disconnected.',
+        'Erase ALL players and runs stored on this device? Any Google Drive backup is kept, and Drive will be disconnected. A safety copy stays on this device so you can undo this.',
       )
     )
       return
-    if (!confirm('Really sure? Export a backup first if you might want this data later.')) return
     try {
       // Must come first: otherwise the erase would sync to Drive and wipe the backup too.
       await driveSync.forget()
-      await coop.setAll([])
-      await solo.setAll([])
-      await saveAll([])
+      await updateLocalData(() => EMPTY_DATA, { reason: 'erasing all data', withPortraits: true })
       await Promise.all(Object.keys(overrides).map((id) => removeOverride(id)))
-      setStatus('All data on this device erased.')
+      await reloadAll()
+      setStatus('All data on this device erased. Use Undo below to bring it back.')
+    } catch (e) {
+      setStatus((e as Error).message)
+    }
+  }
+
+  async function restoreCopy(copy: SafetyCopy) {
+    const cloudNote = driveSync.status === 'connected' ? ' Google Drive will be updated to match.' : ''
+    if (!confirm(`Go back to the data from before ${copy.reason}? This replaces the current players and runs.${cloudNote}`)) return
+    try {
+      await updateLocalData(() => copy.data, { reason: 'undoing' })
+      for (const [id, blob] of Object.entries(copy.portraits ?? {})) await setOverride(id, blob)
+      await reloadAll()
+      setStatus(`Restored ${copy.data.players.length} players, ${copy.data.coop.length} co-op runs, ${copy.data.solo.length} solo runs.`)
     } catch (e) {
       setStatus((e as Error).message)
     }
@@ -378,22 +381,7 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
         )}
         {driveSync.error && <p className="form-error">{driveSync.error}</p>}
         {driveSync.conflict && (
-          <div className="cloud-conflict">
-            <strong>Local and Drive data both changed.</strong>
-            <p className="muted">
-              This device has {driveSync.conflict.local.coop.length} co-op and {driveSync.conflict.local.solo.length} solo
-              runs. Drive has {driveSync.conflict.remote.backup.coop.length} co-op and{' '}
-              {driveSync.conflict.remote.backup.solo.length} solo runs. Choosing one replaces the other copy.
-            </p>
-            <div className="form-actions">
-              <button className="btn ghost" onClick={() => void driveSync.useCloudVersion()}>
-                Use Google Drive
-              </button>
-              <button className="btn primary" onClick={() => void driveSync.useDeviceVersion()}>
-                Replace Drive with this device
-              </button>
-            </div>
-          </div>
+          <CloudConflict conflict={driveSync.conflict} busy={driveSync.status === 'syncing' || driveSync.status === 'connecting'} sync={driveSync} />
         )}
       </div>
 
@@ -427,6 +415,35 @@ export function SettingsView({ playersStore, coop, solo, driveSync }: Props) {
           </button>
         </div>
         {status && <p className="muted">{status}</p>}
+        {copies.length > 0 && (
+          <div className="safety-copies">
+            <h4>Safety copies</h4>
+            <p className="muted">Saved on this device automatically before your data is replaced. The newest 10 are kept.</p>
+            {copies.map((c, i) => (
+              <div key={c.id} className="player-row">
+                <span className="grow">
+                  Before {c.reason}
+                  <span className="muted">
+                    {' '}
+                    · {new Date(c.takenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} ·{' '}
+                    {c.data.coop.length} co-op, {c.data.solo.length} solo
+                  </span>
+                </span>
+                <button className="btn ghost small" onClick={() => void restoreCopy(c)}>
+                  {i === 0 ? 'Undo' : 'Restore'}
+                </button>
+              </div>
+            ))}
+            <button
+              className="btn ghost small"
+              onClick={() => {
+                if (confirm('Delete all safety copies from this device? This cannot be undone.')) void clearCopies()
+              }}
+            >
+              Delete safety copies
+            </button>
+          </div>
+        )}
       </div>
 
       <p className="credits muted">

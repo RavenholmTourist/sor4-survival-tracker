@@ -18,6 +18,7 @@ interface DriveFile {
   id: string
   version: string
   modifiedTime: string
+  md5Checksum?: string
 }
 
 interface DriveFileList {
@@ -28,6 +29,7 @@ export interface CloudSnapshot {
   fileId: string
   version: string
   modifiedTime: string
+  md5Checksum?: string
   backup: TrackerBackup
 }
 
@@ -133,7 +135,7 @@ async function findBackupFile(token: string): Promise<DriveFile | null> {
     q: `name='${BACKUP_NAME}' and 'appDataFolder' in parents and trashed=false`,
     pageSize: '10',
     orderBy: 'modifiedTime desc',
-    fields: 'files(id,version,modifiedTime)',
+    fields: 'files(id,version,modifiedTime,md5Checksum)',
   })
   const result = await driveFetch<DriveFileList>(`${DRIVE_API}/files?${params}`, token)
   return result.files?.[0] ?? null
@@ -143,12 +145,24 @@ async function readBackup(token: string, file: DriveFile): Promise<CloudSnapshot
   const raw = await driveFetch<unknown>(`${DRIVE_API}/files/${encodeURIComponent(file.id)}?alt=media`, token)
   const backup = parseBackup(raw)
   if (!backup) throw new Error('The Google Drive backup has an unsupported or invalid format.')
-  return { fileId: file.id, version: file.version, modifiedTime: file.modifiedTime, backup }
+  return {
+    fileId: file.id,
+    version: file.version,
+    modifiedTime: file.modifiedTime,
+    md5Checksum: file.md5Checksum,
+    backup,
+  }
 }
 
 export async function readDriveSnapshot(token: string): Promise<CloudSnapshot | null> {
   const file = await findBackupFile(token)
   return file ? readBackup(token, file) : null
+}
+
+/** False if another device has uploaded since `snapshot` was read. */
+export async function isSnapshotCurrent(token: string, snapshot: CloudSnapshot): Promise<boolean> {
+  const file = await findBackupFile(token)
+  return file?.id === snapshot.fileId && file.md5Checksum === snapshot.md5Checksum
 }
 
 async function uploadContent(token: string, fileId: string, backup: TrackerBackup): Promise<DriveFile> {

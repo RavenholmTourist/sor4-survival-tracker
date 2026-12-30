@@ -90,21 +90,21 @@ export async function dbUpdate<T>(key: string, fn: (current: T | undefined) => T
 }
 
 /**
- * Replace several keys in one transaction, but only if `check` accepts their current values.
- * Returns false (writing nothing) otherwise. Does not notify write listeners: used by Drive restore.
+ * Read several keys and write the entries `fn` returns, all in one transaction. Returning null
+ * writes nothing. Write listeners are not told about keys listed in `quiet`.
  */
-export async function dbReplaceIf(
-  entries: Record<string, unknown>,
-  check: (current: Record<string, unknown>) => boolean,
-): Promise<boolean> {
+export async function dbTransform(
+  keys: string[],
+  fn: (current: Record<string, unknown>) => Record<string, unknown> | null,
+  quiet: string[] = [],
+): Promise<void> {
   const db = await openDb()
-  return new Promise((resolve, reject) => {
+  const written = await new Promise<string[]>((resolve, reject) => {
     const t = db.transaction(STORE, 'readwrite')
     const store = t.objectStore(STORE)
-    const keys = Object.keys(entries)
     const current: Record<string, unknown> = {}
     let remaining = keys.length
-    let replaced = false
+    let changed: string[] = []
     let failure: unknown = null
     for (const key of keys) {
       const req = store.get(key)
@@ -112,17 +112,20 @@ export async function dbReplaceIf(
         current[key] = req.result
         if (--remaining > 0) return
         try {
-          replaced = check(current)
-          if (replaced) keys.forEach((k) => store.put(entries[k], k))
+          const entries = fn(current)
+          if (!entries) return
+          changed = Object.keys(entries)
+          changed.forEach((k) => store.put(entries[k], k))
         } catch (e) {
           failure = e
           t.abort()
         }
       }
     }
-    t.oncomplete = () => resolve(replaced)
+    t.oncomplete = () => resolve(changed)
     t.onabort = () => reject(failure ?? t.error ?? new Error('Storage write was aborted.'))
   })
+  written.filter((k) => !quiet.includes(k)).forEach(notifyWrite)
 }
 
 export const DB_KEYS = {
@@ -131,6 +134,7 @@ export const DB_KEYS = {
   players: 'players',
   portraits: 'portraits',
   cloudSync: 'cloud:sync',
+  safetyCopies: 'safety-copies',
 } as const
 
 // Ask the browser not to evict stored data under storage pressure.

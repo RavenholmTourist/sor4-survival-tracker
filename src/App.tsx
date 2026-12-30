@@ -42,7 +42,7 @@ export default function App() {
       : driveSync.status === 'connected'
         ? 'Saved on this device + Google Drive'
         : driveSync.status === 'conflict'
-          ? 'Choose which cloud save to keep in Settings'
+          ? 'Cloud sync needs your choice in Settings'
           : driveSync.status === 'error'
             ? 'Cloud sync needs attention — saved locally'
             : saving
