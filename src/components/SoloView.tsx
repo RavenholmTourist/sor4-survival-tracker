@@ -62,6 +62,11 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
   const best = useMemo(() => [...playerRuns].sort((a, b) => b.score - a.score).slice(0, 5), [playerRuns])
   const allDone = VALID.every((v) => byKey.has(key(v.character, v)))
 
+  // SoR1 characters have fewer move combos, so the maximum depends on the character.
+  const rolledCombos = VALID.filter((v) => v.character === suggestion?.character)
+  const charMax = rolledCombos.length
+  const charDone = rolledCombos.filter((v) => byKey.has(key(v.character, v))).length
+
   function roll() {
     setSuggestion(pickRandom(VALID.filter((v) => !byKey.has(key(v.character, v)))))
     setRevealed({ character: false, combo: false })
@@ -129,9 +134,10 @@ export function SoloView({ store, players }: { store: RunStore<SoloRun>; players
                   title="Character"
                   accent="var(--yellow)"
                   revealed={revealed.character}
+                  rainbow={charDone === charMax - 1}
                   onReveal={() => setRevealed((r) => ({ ...r, character: true }))}
                 >
-                  <CharacterFace {...getCharacter(suggestion.character)} />
+                  <CharacterFace {...getCharacter(suggestion.character)} done={charDone} max={charMax} />
                 </ScratchCard>
                 <ScratchCard
                   key={`co${rollId}`}

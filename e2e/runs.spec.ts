@@ -1,4 +1,5 @@
-import { coop, expect, SEED, test } from './fixtures'
+import { CHARACTER_IDS, coop, expect, extraRun, SEED, test } from './fixtures'
+import type { CoopRun, MoveVariant, SoloRun } from '../src/types'
 
 test('scratch cards unlock in order, then the rolled run can be logged', async ({ device }) => {
   await device.start(SEED, 'coop')
@@ -25,6 +26,64 @@ test('scratch cards unlock in order, then the rolled run can be logged', async (
   expect(runs).toHaveLength(44)
   expect(runs[43].time).toBe('00:01:02')
 })
+
+test('co-op cards count runs per character, and turn rainbow for the last one', async ({ device }) => {
+  // Everything is played except SoR1 Axel (Ann) with SoR3 Roo or SoR3 Zan (Bob).
+  const runs: CoopRun[] = CHARACTER_IDS.flatMap((a) =>
+    CHARACTER_IDS.filter((b) => a !== 'sor1-axel' || !['sor3-roo', 'sor3-zan'].includes(b)).map((b) => {
+      const run = extraRun(`${a}|${b}`, a)
+      run.players[1].char = b
+      return run
+    }),
+  )
+  // The same players the other way round are a different pairing, so this must not count.
+  const swapped = extraRun('swapped')
+  swapped.players = [{ playerId: 'p2', char: 'sor3-roo', score: 1 }, { playerId: 'p1', char: 'sor1-axel', score: 2 }]
+  await device.start({ ...SEED, 'runs:coop': [...runs, swapped] }, 'coop')
+  const cards = device.page.locator('.scratch-card')
+  const counts = device.page.locator('.scratch-count')
+
+  await device.click('Roll')
+  await expect(counts).toHaveText(['19/21 runs', '20/21 · last one!'])
+  await expect(cards.nth(0)).not.toHaveClass(/rainbow/)
+  await expect(cards.nth(1)).toHaveClass(/rainbow/)
+  await cards.nth(0).locator('canvas').click()
+  await cards.nth(1).locator('canvas').click()
+  await device.click('Log this run')
+  const form = device.page.getByRole('dialog')
+  await form.getByLabel('Level reached').fill('4')
+  await form.getByLabel('Time (').fill('1:02')
+  await form.getByLabel('score').nth(0).fill('1')
+  await form.getByLabel('score').nth(1).fill('2')
+  await device.click('Save run')
+  await expect(form).toBeHidden()
+
+  await device.click('Roll')
+  await expect(counts).toHaveText(['20/21 · last one!', '20/21 · last one!'])
+  await expect(device.page.locator('.scratch-card.rainbow')).toHaveCount(2)
+})
+
+for (const { char, max } of [{ char: 'sor1-axel', max: 2 }, { char: 'sor2-axel', max: 4 }]) {
+  test(`solo card counts out of ${max} for ${char}`, async ({ device }) => {
+    const moves: MoveVariant[] = ['default', 'alternate']
+    const runs: SoloRun[] = CHARACTER_IDS.flatMap((character) =>
+      moves.flatMap((blitz) =>
+        moves
+          .filter(() => blitz === 'default' || !character.startsWith('sor1-'))
+          .filter((star) => character !== char || blitz !== 'default' || star !== 'alternate')
+          .map((star) => ({
+            id: `${character}|${blitz}|${star}`, loggedAt: '2026-12-01T10:00:00', playerId: 'p1',
+            character, blitz, star, level: 3, time: '00:05:00', score: 5,
+          })),
+      ),
+    )
+    await device.start({ ...SEED, 'runs:solo': runs }, 'solo')
+    await device.click('Roll')
+    await expect(device.page.locator('.scratch-count')).toHaveText([`${max - 1}/${max} · last one!`])
+    await expect(device.page.locator('.scratch-card').nth(0)).toHaveClass(/rainbow/)
+    await expect(device.page.locator('.scratch-card').nth(1)).not.toHaveClass(/rainbow/)
+  })
+}
 
 for (const tab of ['coop', 'solo'] as const) {
   test(`a ${tab} roll is cleared when the selected player changes`, async ({ device }) => {

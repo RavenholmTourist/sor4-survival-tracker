@@ -7,6 +7,8 @@ interface Props {
   revealed: boolean
   locked?: boolean
   lockedHint?: string
+  /** Rainbow cover: this is the last run left for the hidden character. */
+  rainbow?: boolean
   onReveal: () => void
   children: ReactNode
 }
@@ -31,13 +33,18 @@ function getFoil(): HTMLImageElement | null {
   return null
 }
 
-function paintCover(canvas: HTMLCanvasElement, accent: string) {
+function paintCover(canvas: HTMLCanvasElement, accent: string, rainbow: boolean) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const { width: w, height: h } = canvas
   ctx.globalCompositeOperation = 'source-over'
-  const foil = getFoil()
-  if (foil) {
+  const foil = rainbow ? null : getFoil()
+  if (rainbow) {
+    const g = ctx.createLinearGradient(0, 0, w, h)
+    for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, `hsl(${i * 30}, 100%, ${i % 2 ? 68 : 58}%)`)
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+  } else if (foil) {
     const scale = Math.max(w / foil.naturalWidth, h / foil.naturalHeight)
     const dw = foil.naturalWidth * scale
     const dh = foil.naturalHeight * scale
@@ -63,12 +70,12 @@ function paintCover(canvas: HTMLCanvasElement, accent: string) {
     ctx.fillStyle = `rgba(${Math.random() > 0.5 ? '255,255,255' : '40,40,55'},${Math.random() * 0.18})`
     ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2)
   }
-  ctx.strokeStyle = accent
+  ctx.strokeStyle = rainbow ? '#ffffff' : accent
   ctx.lineWidth = w * 0.025
   ctx.strokeRect(w * 0.06, h * 0.05, w * 0.88, h * 0.9)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = accent
+  ctx.fillStyle = rainbow ? '#ffffff' : accent
   ctx.font = `${Math.round(h * 0.42)}px 'Bebas Neue', Impact, sans-serif`
   ctx.fillText('?', w / 2, h * 0.44)
   ctx.fillStyle = '#2a2a38'
@@ -89,7 +96,7 @@ function clearedFraction(canvas: HTMLCanvasElement) {
   return clear / total
 }
 
-export function ScratchCard({ title, accent, revealed, locked, lockedHint, onReveal, children }: Props) {
+export function ScratchCard({ title, accent, revealed, locked, lockedHint, rainbow = false, onReveal, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ x: number; y: number; moved: number; start: number; strokes: number } | null>(null)
 
@@ -101,7 +108,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, onRev
     canvas.height = Math.round(canvas.offsetHeight * dpr)
     const color = resolveColor(canvas, accent)
     const repaint = () => {
-      if (!drag.current) paintCover(canvas, color)
+      if (!drag.current) paintCover(canvas, color, rainbow)
     }
     repaint()
     foilWaiters.add(repaint)
@@ -109,7 +116,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, onRev
     return () => {
       foilWaiters.delete(repaint)
     }
-  }, [accent])
+  }, [accent, rainbow])
 
   const reveal = () => {
     if (revealed || locked) return
@@ -166,7 +173,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, onRev
     if (isTap || clearedFraction(e.currentTarget) >= CLEAR_THRESHOLD) reveal()
   }
 
-  const cls = ['scratch-card', revealed ? 'revealed' : '', locked ? 'locked' : ''].join(' ')
+  const cls = ['scratch-card', revealed ? 'revealed' : '', locked ? 'locked' : '', rainbow ? 'rainbow' : ''].join(' ')
   return (
     <div className="scratch-slot">
       <span className="scratch-title" style={{ color: accent }}>
@@ -180,7 +187,7 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, onRev
           ref={canvasRef}
           className="scratch-cover"
           role="button"
-          aria-label={locked ? lockedHint : `Reveal ${title}`}
+          aria-label={locked ? lockedHint : `Reveal ${title}${rainbow ? ' (last run with this character)' : ''}`}
           tabIndex={revealed || locked ? -1 : 0}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -195,16 +202,22 @@ export function ScratchCard({ title, accent, revealed, locked, lockedHint, onRev
   )
 }
 
-export function CharacterFace({ id, game, name }: {
+export function CharacterFace({ id, game, name, done, max }: {
   id: string
   game: string
   name: string
+  /** Runs logged with this character, out of the most possible. */
+  done: number
+  max: number
 }) {
   return (
     <>
       <Portrait id={id} size={104} className="scratch-portrait" />
       <span className={`game-tag game-${game.toLowerCase()}`}>{game}</span>
       <span className="scratch-name">{name}</span>
+      <span className="scratch-count">
+        {done}/{max} {done === max - 1 ? '· last one!' : 'runs'}
+      </span>
     </>
   )
 }

@@ -8,6 +8,13 @@ export { expect }
 export const legacyCoop = JSON.parse(readFileSync('data/coop-runs.json', 'utf8')) as LegacyCoopRun[]
 export const legacySolo = JSON.parse(readFileSync('data/solo-runs.json', 'utf8')) as LegacySoloRun[]
 
+export const CHARACTER_IDS = Object.entries({
+  sor4: ['axel', 'blaze', 'cherry', 'floyd', 'adam', 'estel', 'max', 'shiva'],
+  sor1: ['axel', 'blaze', 'adam'],
+  sor2: ['axel', 'blaze', 'max', 'skate'],
+  sor3: ['axel', 'blaze', 'skate', 'zan', 'shiva', 'roo'],
+}).flatMap(([game, names]) => names.map((name) => `${game}-${name}`))
+
 export const players: Player[] = [
   { id: 'p1', name: 'Ann', color: '#a970ff' },
   { id: 'p2', name: 'Bob', color: '#3fa9f5' },

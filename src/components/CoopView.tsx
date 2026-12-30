@@ -78,6 +78,13 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
   }, [pairRuns])
   const best = useMemo(() => [...pairRuns].sort((x, y) => total(y) - total(x)).slice(0, 5), [pairRuns])
 
+  // Each character can be played once against every character the other player can pick.
+  const charMax = CHARACTERS.length
+  const rolledRuns = (side: 0 | 1, char: string) =>
+    [...byPair.values()].filter((r) => r.players[side].char === char).length
+  const doneA = suggestion ? rolledRuns(0, suggestion.a) : 0
+  const doneB = suggestion ? rolledRuns(1, suggestion.b) : 0
+
   function roll() {
     const open = CHARACTERS.flatMap((t) =>
       CHARACTERS.filter((c) => !byPair.has(key(t.id, c.id))).map((c) => ({ a: t.id, b: c.id })),
@@ -170,9 +177,10 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
                   title={playerA.name}
                   accent="var(--pa)"
                   revealed={revealed.a}
+                  rainbow={doneA === charMax - 1}
                   onReveal={() => setRevealed((r) => ({ ...r, a: true }))}
                 >
-                  <CharacterFace {...getCharacter(suggestion.a)} />
+                  <CharacterFace {...getCharacter(suggestion.a)} done={doneA} max={charMax} />
                 </ScratchCard>
                 <span className="scratch-vs">VS</span>
                 <ScratchCard
@@ -180,11 +188,12 @@ export function CoopView({ store, players }: { store: RunStore<CoopRun>; players
                   title={playerB.name}
                   accent="var(--pb)"
                   revealed={revealed.b}
+                  rainbow={doneB === charMax - 1}
                   locked={!revealed.a}
                   lockedHint={`${playerA.name} first`}
                   onReveal={() => setRevealed((r) => ({ ...r, b: true }))}
                 >
-                  <CharacterFace {...getCharacter(suggestion.b)} />
+                  <CharacterFace {...getCharacter(suggestion.b)} done={doneB} max={charMax} />
                 </ScratchCard>
               </div>
               {fullyRevealed ? (

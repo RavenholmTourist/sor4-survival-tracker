@@ -253,13 +253,15 @@ main { padding: 1.5rem 2rem 3rem; max-width: 1900px; margin: 0 auto; }
 .scratch-title { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 1.5rem; letter-spacing: .06em; }
 .scratch-vs { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 2.4rem; color: var(--yellow); text-shadow: 2px 2px 0 var(--red); }
 .scratch-card {
-  position: relative; width: 150px; height: 190px; border-radius: 14px; overflow: hidden;
+  position: relative; width: 150px; height: 210px; border-radius: 14px; overflow: hidden;
   border: 3px solid var(--accent); background: radial-gradient(circle at 50% 35%, #2b2b3a, #101018 75%);
   user-select: none; -webkit-user-select: none;
 }
 .scratch-content { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; padding: .5rem; text-align: center; }
 .scratch-portrait { width: 104px; height: 104px; border-radius: 0; object-fit: contain; border: 0; background: transparent; filter: drop-shadow(0 3px 4px rgba(0,0,0,.8)); }
 .scratch-name { font-family: 'Bebas Neue', Impact, sans-serif; font-size: 1.6rem; line-height: 1; }
+.scratch-count { font-size: .85rem; font-weight: 700; line-height: 1; color: var(--muted); }
+.rainbow .scratch-count { color: var(--yellow); }
 .chip.big { font-size: .95rem; padding: .35rem .8rem; }
 .scratch-cover { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .scratch-cover:focus-visible { outline: 3px solid var(--yellow); outline-offset: -3px; }
@@ -271,9 +273,24 @@ main { padding: 1.5rem 2rem 3rem; max-width: 1900px; margin: 0 auto; }
 .scratch-card.revealed .scratch-cover { animation: cover-out .45s ease-in forwards; pointer-events: none; }
 .scratch-card.revealed .scratch-flash { animation: flash .6s ease-out; }
 .scratch-card.revealed .scratch-content { animation: pop .7s cubic-bezier(.2, 1.6, .4, 1); }
+.scratch-card.rainbow { border-color: #fff; }
+.scratch-card.rainbow:not(.revealed) { animation: wobble 2.4s ease-in-out infinite, rainbow-glow 3s linear infinite; }
+.scratch-card.rainbow.locked { animation: rainbow-glow 3s linear infinite; }
+.scratch-card.rainbow.revealed { animation: slam .45s ease-out, rainbow-glow 3s linear infinite; }
+.scratch-card.rainbow:not(.locked):not(.revealed) .scratch-cover { animation: rainbow-shift 3s linear infinite; }
+.scratch-card.rainbow.locked .scratch-cover { filter: brightness(.6); }
 .scratch-hint { text-align: center; margin: .25rem 0 0; }
 .suggestion > .btn { align-self: center; }
 @keyframes wobble { 0%, 100% { transform: rotate(0); } 47% { transform: rotate(0); } 50% { transform: rotate(-2deg); } 53% { transform: rotate(2deg); } 56% { transform: rotate(0); } }
+@keyframes rainbow-shift { to { filter: hue-rotate(360deg); } }
+@keyframes rainbow-glow {
+  0%, 100% { box-shadow: 0 0 26px #ff4d4d, 0 0 8px #ff4d4d; }
+  17% { box-shadow: 0 0 34px #ffcc00, 0 0 8px #ffcc00; }
+  33% { box-shadow: 0 0 26px #5dff5d, 0 0 8px #5dff5d; }
+  50% { box-shadow: 0 0 34px #35e6ff, 0 0 8px #35e6ff; }
+  67% { box-shadow: 0 0 26px #6b7bff, 0 0 8px #6b7bff; }
+  83% { box-shadow: 0 0 34px #ff5df2, 0 0 8px #ff5df2; }
+}
 @keyframes cover-out { to { opacity: 0; transform: scale(1.35) rotate(6deg); filter: blur(4px); } }
 @keyframes flash { 0% { opacity: .95; } 100% { opacity: 0; } }
 @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
